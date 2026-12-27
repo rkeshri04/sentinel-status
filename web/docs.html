@@ -151,8 +151,8 @@ const ENDS = [
    fields: [...RESULT, VERIFY],
    example: {name: 'on_demand', url: 'https://github.com/', status: 'OK', total_ms: 87.2, reason: 'HEALTHY', http_status: 200, timings: github.timings, edge: github.edge}},
   {id: 'health', name: 'Health', method: 'GET', path: '/health', about: 'Confirms the API is running. Use it for uptime checks and load balancers.',
-   fields: [['status', 'string', 'Always ok when the API can answer.'], ['last_cycle', 'string or null', 'When the latest completed check cycle started. Null until the first one finishes.']],
-   example: {status: 'ok', last_cycle: T}},
+   fields: [['status', 'string', 'Always ok when the API can answer.'], ['last_cycle', 'string or null', 'When the latest completed check cycle started. Null until the first one finishes.'], ['alerts', 'object', 'The alert channels in use, and how many alerts couldn’t be delivered since the server started.']],
+   example: {status: 'ok', last_cycle: T, alerts: {channels: ['slack'], undelivered: 0}}},
 ];
 
 const $ = id => document.getElementById(id);

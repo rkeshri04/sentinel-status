@@ -9,6 +9,7 @@ from urllib.parse import urljoin, urlparse
 
 import aiohttp
 
+from .alerts import SEVERITY, AlertRules, Notifier, make_alert
 from .config import DEFAULT_PLATFORMS
 from .detectors import ContentDetector, EdgeTracker, LatencyDetector
 from .graph import assess, build_edges
@@ -24,7 +25,6 @@ from .verifier import GlobalVerifierPlugin
 BODY_LIMIT = 64 * 1024
 PROBE_SPACING = 0.075  # seconds between probe starts; a burst drops packets and inflates every timing
 RECOVER_AFTER, RECOVER_LIMIT = 3, 20  # healthy checks in a row that close an incident; doubles with every relapse
-SEVERITY = {"OK": 0, "DEGRADED": 1, "SOFT_OUTAGE": 2, "DOWN": 3}
 
 
 def utc_timestamp(when: Optional[float] = None) -> str:
@@ -47,12 +47,16 @@ class SentinelEngine:
         global_cooldown: int = 180,
         db_path: str = ":memory:",
         watchers: bool = True,
+        alert_rules: Optional[AlertRules] = None,
+        notifier: Optional[Notifier] = None,
     ):
         self.platforms = platforms or DEFAULT_PLATFORMS
         self.interval = interval
         self.timeout = timeout
         self.watchers = watchers
         self.store = Store(db_path)
+        self.alert_rules = alert_rules or AlertRules()
+        self.notifier = notifier or Notifier()
         self.verifier = GlobalVerifierPlugin(cooldown_sec=global_cooldown) if global_verify else None
         names = [p["name"] for p in self.platforms]
         self.latency = {n: LatencyDetector(z_threshold, history_size, min_baseline_samples) for n in names}
@@ -80,7 +84,7 @@ class SentinelEngine:
             old.setdefault("flaps", 0)  # saved before relapses were counted
             old.setdefault("recovering", False)
             if old["ended"] is None:
-                old.update(ended=old["last_seen"], recovering=False)
+                old.update(ended=old["last_seen"], recovering=False, _interrupted=True)
                 self.store.save_incident(old)
 
         self._stop_event = asyncio.Event()
@@ -269,6 +273,19 @@ class SentinelEngine:
             del self._open[incident["name"]]
         self.store.save_incident(incident)
 
+    def _due_alerts(self) -> List[dict]:
+        """Collect the alerts to send now, and remember them so that none is sent twice."""
+        if not self.notifier.channels:
+            return []
+        alerts, now = [], datetime.now(timezone.utc)
+        for incident in self.incidents:
+            event = self.alert_rules.due(incident, now)
+            if event:
+                alerts.append(make_alert(event, incident))
+                incident["_alerted"] = None if incident["ended"] else incident["status"]
+                self.store.save_incident(incident)
+        return alerts
+
     async def _verify_incident(self, result: dict, incident: dict) -> None:
         verdict = await self.verifier.verify(self._session, result["name"], result["url"])
         if verdict["verdict"] != "SKIPPED_COOLDOWN":
@@ -311,6 +328,8 @@ class SentinelEngine:
                 self._spawn(self._verify_incident(result, incident))
         if not local_outage:  # our own lost connection must not count against anyone's uptime
             self.store.record(results)
+            if alerts := self._due_alerts():
+                self._spawn(self.notifier.send(self._session, alerts))
         self.store.flush()
 
         self.latest_snapshot = {

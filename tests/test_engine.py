@@ -3,11 +3,12 @@
 import asyncio
 import random
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, time as clock, timedelta, timezone
 
 import pytest
 
 from engine import BlockedAddress, SentinelEngine
+from engine.alerts import AlertRules, Notifier, describe, slack_message
 from engine.detectors import ContentDetector, EdgeTracker, LatencyDetector
 from engine.graph import assess
 from engine.internet import BgpWatcher, merge_ioda
@@ -280,3 +281,79 @@ def test_lost_connection_is_not_recorded():
 
     assert asyncio.run(go("abcd")) == {}
     assert asyncio.run(go("a"))["a"]["uptime_percent"] == 0
+
+
+NOON = datetime(2026, 1, 1, 12, tzinfo=timezone.utc)
+INCIDENT = {"name": "A", "status": "DOWN", "reason": "TIMEOUT", "checks": 2, "recovering": False, "timestamp": "2026-01-01T12:00:00Z", "ended": None}
+
+
+def test_alert_rules():
+    rules = AlertRules(platforms={"Quiet": "NEVER", "Picky": "DEGRADED"})
+    slow = {**INCIDENT, "status": "DEGRADED"}
+    assert rules.due(INCIDENT, NOON) == "problem"
+    assert rules.due({**INCIDENT, "checks": 1}, NOON) is None
+    assert rules.due({**INCIDENT, "recovering": True}, NOON) is None
+    assert rules.due(slow, NOON) is None and rules.due({**slow, "name": "Picky"}, NOON) == "problem"
+    assert rules.due({**INCIDENT, "name": "Quiet"}, NOON) is None
+    assert rules.due({**INCIDENT, "_alerted": "SOFT_OUTAGE"}, NOON) == "worse"
+    assert rules.due({**INCIDENT, "_alerted": "DOWN"}, NOON) is None
+    assert rules.due({**INCIDENT, "ended": "t"}, NOON) is None  # nobody heard about it, so nobody needs to hear it's over
+    assert rules.due({**INCIDENT, "ended": "t", "_alerted": "DOWN"}, NOON) == "recovered"
+
+
+def test_quiet_hours_hold_back_everything_but_down():
+    rules = AlertRules(quiet_hours=(clock(22), clock(7)), timezone=timezone(timedelta(hours=2)))
+    faulty = {**INCIDENT, "status": "SOFT_OUTAGE"}
+    late = NOON.replace(hour=20)  # 22:00 local time
+    assert rules.due(faulty, late) is None and rules.due(INCIDENT, late) == "problem"
+    assert rules.due(faulty, NOON.replace(hour=4)) is None and rules.due(faulty, NOON.replace(hour=5)) == "problem"
+
+
+def test_alert_wording():
+    assert describe("problem", INCIDENT) == "A is down: it timed out."
+    assert describe("worse", {**INCIDENT, "reason": "HTTP_503"}) == "A got worse and is now down: server error (HTTP 503)."
+    assert describe("recovered", {**INCIDENT, "ended": "2026-01-01T12:22:10Z"}) == "A is healthy again after 22 minutes."
+    assert slack_message([{"message": "a <b>"}, {"message": "c & d"}]) == {"text": "a &lt;b&gt;\nc &amp; d"}
+
+
+def test_each_alert_is_sent_once_even_across_a_restart(tmp_path):
+    def engine():
+        return SentinelEngine(platforms=[{"name": "A", "url": "https://a.test"}], db_path=str(tmp_path / "s.db"), notifier=Notifier("https://hook.test"))
+
+    def cycle(engine, status):
+        r = {"name": "A", "url": "https://a.test", "status": status, "reason": "TIMEOUT", "total_ms": 1}
+        engine._update_incidents([r], "2026-01-01T12:00:00Z", False)
+        return [a["event"] for a in engine._due_alerts()]
+
+    first = engine()
+    assert [cycle(first, s) for s in ["SOFT_OUTAGE"] * 3 + ["DOWN"] * 2] == [[], ["problem"], [], ["worse"], []]
+    first.store.close()
+    second = engine()
+    assert [cycle(second, "DOWN") for _ in range(3)] == [["interrupted"], ["problem"], []]
+    assert [cycle(second, "OK") for _ in range(4)] == [[], [], ["recovered"], []]
+
+
+def test_alert_delivery_retries_and_keeps_secrets_out_of_logs(caplog):
+    from contextlib import asynccontextmanager
+    from types import SimpleNamespace
+
+    class Session:
+        def __init__(self, *codes):
+            self.codes, self.sent = list(codes), []
+
+        @asynccontextmanager
+        async def post(self, url, json, **kw):
+            self.sent.append(json)
+            yield SimpleNamespace(status=self.codes.pop(0))
+
+    async def go(*codes):
+        notifier, session = Notifier("https://hook.test/secret"), Session(*codes)
+        notifier.RETRY_DELAYS = (0, 0)
+        return await notifier.send(session, [{"message": "m"}]), len(session.sent), notifier.undelivered
+
+    assert asyncio.run(go(503, 200)) == (True, 2, 0)
+    assert asyncio.run(go(503, 429, 500)) == (False, 3, 1)
+    assert asyncio.run(go(404)) == (False, 1, 1)
+    assert "HTTP 404" in caplog.text and "secret" not in caplog.text
+    with pytest.raises(ValueError):
+        Notifier("hooks.test")

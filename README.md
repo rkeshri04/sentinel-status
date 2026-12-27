@@ -49,6 +49,7 @@ Open <http://localhost:8000>. The first results appear within a few seconds.
 - **Notices slow creep.** Combines spike detection, drift detection and hour-of-day baselines.
 - **Compares with the vendor.** Reads official status pages by component and records who noticed first.
 - **Keeps history.** Stores uptime and response times for over a year, and treats an unstable service as one incident.
+- **Alerts you.** Sends problems and recoveries to Slack or any webhook, with one message for a shared outage.
 - **Predicts the blast radius.** Works out which services share a CDN or cloud, and lists who is at risk when one fails.
 - **Warns early.** Watches CDN locations, DNS resolvers, certificates and live BGP routes.
 - **Confirms from outside.** Rechecks failures from six continents with [Globalping](https://globalping.io).
@@ -84,8 +85,21 @@ Choose what to monitor in [`engine/config.py`](engine/config.py). Each platform 
 | Environment variable | Purpose | Default |
 |---|---|---|
 | `SENTINEL_DB` | Where history is stored | `data/sentinel.db` |
+| `SENTINEL_SLACK_WEBHOOK_URL` | Sends alerts to a Slack [incoming webhook](https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks/) | none |
+| `SENTINEL_WEBHOOK_URL` | Sends each alert as JSON to any address | none |
 | `GLOBALPING_TOKEN` | Raises the limit on worldwide checks | none |
 | `CLOUDFLARE_RADAR_TOKEN` | Adds outages reported by Cloudflare Radar | none |
+
+### Alerts
+
+Set one or both addresses above, then send yourself a test:
+
+```sh
+python -m engine --test-alert
+```
+
+You get an alert when a service is faulty or down for two checks in a row, when it gets worse, and when it recovers.
+Webhooks receive `event` (`problem`, `worse`, `recovered`, `interrupted` or `test`), a readable `message`, and the `incident` as returned by `GET /incidents`.
 
 > [!IMPORTANT]
 > Sentinel has no login, and `/probe` has no rate limit. Put it behind a reverse proxy with rate limiting before you expose it to the internet.

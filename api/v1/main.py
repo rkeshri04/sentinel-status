@@ -14,6 +14,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, HttpUrl
 
 from engine import BlockedAddress, SentinelEngine
+from engine.alerts import Notifier
 
 ROOT = Path(__file__).resolve().parents[2]
 WEB_DIR = ROOT / "web"
@@ -23,6 +24,7 @@ engine = SentinelEngine(
     timeout=5.0,
     global_verify=True,
     db_path=os.getenv("SENTINEL_DB", str(ROOT / "data" / "sentinel.db")),
+    notifier=Notifier.from_env(),
 )
 
 
@@ -70,7 +72,8 @@ async def icon():
 
 @app.get("/health")
 async def health():
-    return {"status": "ok", "last_cycle": engine.latest_snapshot.get("timestamp")}
+    return {"status": "ok", "last_cycle": engine.latest_snapshot.get("timestamp"),
+            "alerts": {"channels": engine.notifier.channels, "undelivered": engine.notifier.undelivered}}
 
 
 @app.get("/status")
