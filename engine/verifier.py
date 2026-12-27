@@ -4,9 +4,9 @@ import asyncio
 import os
 import time
 from typing import Any, Dict, Optional
-from urllib.parse import urlparse
 
 import aiohttp
+from yarl import URL
 
 from .config import GLOBAL_LOCATIONS
 
@@ -26,16 +26,17 @@ class GlobalVerifierPlugin:
             return {"verdict": "SKIPPED_COOLDOWN", "cooldown_remaining_sec": int(self.cooldown_sec - (now - last))}
 
         self._last_checked[name] = now
-        host = urlparse(url).hostname
+        target = URL(url)
         headers = {"Content-Type": "application/json", "User-Agent": "Sentinel/2.0"}
         if self.token:
             headers["Authorization"] = f"Bearer {self.token}"
 
         payload = {
             "type": "http",
-            "target": host,
+            "target": target.host,
             "locations": GLOBAL_LOCATIONS,
-            "measurementOptions": {"request": {"method": "HEAD"}},
+            # The path stays private: it can hold secrets, and measurements are public.
+            "measurementOptions": {"request": {"method": "HEAD"}, "protocol": target.scheme.upper(), "port": target.port},
         }
 
         try:

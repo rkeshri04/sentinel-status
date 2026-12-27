@@ -1,0 +1,29 @@
+# Copy this file to sentinel.toml and restart Sentinel. Every setting is optional.
+# Check it with: python -m engine --check-config
+# Keep webhook addresses and API keys out of this file. They belong in environment variables.
+
+# Built-in platforms to watch. Leave it out to watch all of them.
+watch = ["GitHub", "OpenAI", "Stripe", "Cloudflare", "AWS us-east-1"]
+
+interval = 30  # seconds between checks, at least 30
+timeout = 5    # seconds before a check counts as timed out
+
+[alerts]
+min_status = "faulty"        # slow, faulty, down or never
+after_checks = 2             # failed checks before the first alert
+quiet_hours = "22:00-07:00"  # only "down" alerts and recoveries are sent
+timezone = "Europe/London"   # for quiet_hours
+
+# Change a built-in platform. Only the settings you list are replaced.
+[[platforms]]
+name = "Stripe"
+alert = "slow"
+
+# Add your own. The address is shown on the status page, so don't put secrets in it.
+[[platforms]]
+name = "My API"
+url = "https://api.example.com/health"
+group = "My services"
+depends_on = ["AWS", "Stripe"]
+# status_page = "https://status.example.com"  # must serve /api/v2/components.json
+# components = "^API"                         # which of its components matter to you

@@ -42,6 +42,14 @@ uvicorn api.v1.main:app --port 8000
 
 Open <http://localhost:8000>. The first results appear within a few seconds.
 
+### With Docker
+
+```sh
+docker compose up --build --detach
+```
+
+History is kept in a Docker volume. The page is only reachable from the same machine until you change `ports` in [`compose.yaml`](compose.yaml).
+
 ## Features
 
 - **Checks what matters.** Probes real API gateways instead of cached homepages, every 30 seconds.
@@ -80,10 +88,18 @@ curl http://localhost:8000/status/GitHub
 
 ## Configuration
 
-Choose what to monitor in [`engine/config.py`](engine/config.py). Each platform is one entry.
+Sentinel watches every built-in platform by default. To choose your own, copy the example file and edit it:
+
+```sh
+cp sentinel.example.toml sentinel.toml
+python -m engine --check-config
+```
+
+In [`sentinel.toml`](sentinel.example.toml) you can pick platforms, add your own services, and decide when to be alerted. Restart Sentinel to apply a change. Secrets go in environment variables instead:
 
 | Environment variable | Purpose | Default |
 |---|---|---|
+| `SENTINEL_CONFIG` | Path of the config file | `sentinel.toml` |
 | `SENTINEL_DB` | Where history is stored | `data/sentinel.db` |
 | `SENTINEL_SLACK_WEBHOOK_URL` | Sends alerts to a Slack [incoming webhook](https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks/) | none |
 | `SENTINEL_WEBHOOK_URL` | Sends each alert as JSON to any address | none |
@@ -98,7 +114,7 @@ Set one or both addresses above, then send yourself a test:
 python -m engine --test-alert
 ```
 
-You get an alert when a service is faulty or down for two checks in a row, when it gets worse, and when it recovers.
+You get an alert when a service is faulty or down for two checks in a row, when it gets worse, and when it recovers. The `[alerts]` section of `sentinel.toml` changes the threshold, sets quiet hours, and lets each platform have its own rule.
 Webhooks receive `event` (`problem`, `worse`, `recovered`, `interrupted` or `test`), a readable `message`, and the `incident` as returned by `GET /incidents`.
 
 > [!IMPORTANT]

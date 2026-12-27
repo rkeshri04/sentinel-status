@@ -1,7 +1,7 @@
 """Resolvers: one remembers which IP each host used, one refuses private addresses."""
 
 import ipaddress
-from typing import Dict
+from typing import Dict, Optional
 
 from aiohttp.resolver import ThreadedResolver
 from yarl import URL
@@ -23,6 +23,19 @@ def is_public(address: str) -> bool:
         if inner is not None:
             return is_public(str(inner))
     return ip.is_global and not ip.is_multicast
+
+
+def is_internal(host: str, last_ip: Optional[str]) -> bool:
+    """Whether a monitored host belongs to a private network, so its name must not be sent to outside services."""
+    if "." not in host.strip(".") and ":" not in host or host.endswith((".local", ".internal", ".lan", ".home.arpa")):
+        return True
+    for address in (host, last_ip):
+        try:
+            if address and not is_public(address):
+                return True
+        except ValueError:
+            pass  # a hostname, not an IP
+    return False
 
 
 def check_url(url: str) -> None:

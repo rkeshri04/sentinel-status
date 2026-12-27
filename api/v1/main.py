@@ -15,13 +15,17 @@ from pydantic import BaseModel, HttpUrl
 
 from engine import BlockedAddress, SentinelEngine
 from engine.alerts import Notifier
+from engine.settings import load_default
 
 ROOT = Path(__file__).resolve().parents[2]
 WEB_DIR = ROOT / "web"
 
+settings = load_default()
 engine = SentinelEngine(
-    interval=30.0,  # these are other people's APIs, so stay polite
-    timeout=5.0,
+    platforms=settings.platforms,
+    interval=settings.interval,
+    timeout=settings.timeout,
+    alert_rules=settings.alert_rules,
     global_verify=True,
     db_path=os.getenv("SENTINEL_DB", str(ROOT / "data" / "sentinel.db")),
     notifier=Notifier.from_env(),

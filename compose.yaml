@@ -1,0 +1,18 @@
+services:
+  sentinel:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8000:8000"  # Sentinel has no login, so only this machine can reach it
+    volumes:
+      - data:/app/data
+      # Uncomment after you create sentinel.toml:
+      # - ./sentinel.toml:/app/sentinel.toml:ro
+    environment:  # passed through from your shell or a .env file
+      SENTINEL_SLACK_WEBHOOK_URL:
+      SENTINEL_WEBHOOK_URL:
+      GLOBALPING_TOKEN:
+      CLOUDFLARE_RADAR_TOKEN:
+
+volumes:
+  data:

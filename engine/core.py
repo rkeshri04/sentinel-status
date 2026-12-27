@@ -8,16 +8,17 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 from urllib.parse import urljoin, urlparse
 
 import aiohttp
+from yarl import URL
 
 from .alerts import SEVERITY, AlertRules, Notifier, make_alert
 from .config import DEFAULT_PLATFORMS
 from .detectors import ContentDetector, EdgeTracker, LatencyDetector
 from .graph import assess, build_edges
 from .internet import BgpWatcher, InternetHealth
-from .netguard import GuardedResolver, RecordingResolver, check_url
+from .netguard import GuardedResolver, RecordingResolver, check_url, is_internal
 from .storage import FAILING, Store, uptime
 from .tls import TlsWatcher, ssl_context
-from .topology import AsnLookup, DnsWatcher, read_edge
+from .topology import RESOLVERS, AsnLookup, DnsWatcher, read_edge
 from .tracing import create_trace_config
 from .vendor_status import VendorStatus
 from .verifier import GlobalVerifierPlugin
@@ -25,6 +26,7 @@ from .verifier import GlobalVerifierPlugin
 BODY_LIMIT = 64 * 1024
 PROBE_SPACING = 0.075  # seconds between probe starts; a burst drops packets and inflates every timing
 RECOVER_AFTER, RECOVER_LIMIT = 3, 20  # healthy checks in a row that close an incident; doubles with every relapse
+SMALL_STACK = 10  # with fewer platforms, most of them failing at once can be real
 
 
 def utc_timestamp(when: Optional[float] = None) -> str:
@@ -317,6 +319,8 @@ class SentinelEngine:
         by_name = {r["name"]: r for r in results}
         issues = [r for r in results if r["status"] != "OK"]
         local_outage = len(issues) > len(self.platforms) * 0.6
+        if local_outage and len(self.platforms) < SMALL_STACK:
+            local_outage = await self._offline()
 
         self.dependency_edges = build_edges(self.platforms, by_name)
         impact = {"correlations": [], "risks": []}
@@ -324,7 +328,7 @@ class SentinelEngine:
             # Slowness alone shouldn't predict that everything downstream will fail.
             impact = assess(self.dependency_edges, {r["name"] for r in issues if r["status"] in FAILING})
         for result, incident in self._update_incidents(results, ts, local_outage):
-            if self.verifier:
+            if self.verifier and not self._is_internal(result["name"]):
                 self._spawn(self._verify_incident(result, incident))
         if not local_outage:  # our own lost connection must not count against anyone's uptime
             self.store.record(results)
@@ -344,8 +348,30 @@ class SentinelEngine:
         if self.watchers:
             self._spawn(self._learn_networks())
 
+    async def _offline(self) -> bool:
+        """True when none of the public DNS resolvers can be reached either."""
+        async def reachable(ip: str) -> bool:
+            try:
+                async with asyncio.timeout(3):
+                    _, writer = await asyncio.open_connection(ip, 443)  # they all serve DNS over HTTPS, and port 53 is often blocked
+            except (OSError, asyncio.TimeoutError):
+                return False
+            writer.close()
+            return True
+
+        return not any(await asyncio.gather(*(reachable(ip) for ip in RESOLVERS.values())))
+
+    def _is_internal(self, name: str) -> bool:
+        host = self.hosts[name]
+        return is_internal(host, self._resolver.last.get(host))
+
+    def _public_hosts(self) -> List[str]:
+        return sorted({host for name, host in self.hosts.items() if not self._is_internal(name)})
+
     async def _learn_networks(self) -> None:
         for p in self.platforms:
+            if self._is_internal(p["name"]):
+                continue
             ip = self._resolver.last.get(self.hosts[p["name"]])
             info = await self.asn.get(ip) if ip else None
             if info:
@@ -372,10 +398,10 @@ class SentinelEngine:
             await asyncio.sleep(seconds)
 
     def _start_watchers(self) -> None:
-        hosts = sorted(set(self.hosts.values()))
+        https = sorted({self.hosts[p["name"]] for p in self.platforms if URL(p["url"]).scheme == "https" and URL(p["url"]).port == 443})
         self._spawn(self._every(60, 4, lambda: self.vendor.run(self._session, self.platforms)))
-        self._spawn(self._every(3600, 12, lambda: self.tls.run(hosts)))
-        self._spawn(self._every(300, 18, lambda: self.dns.run(hosts)))
+        self._spawn(self._every(3600, 12, lambda: self.tls.run(https)))
+        self._spawn(self._every(300, 18, lambda: self.dns.run(self._public_hosts())))
         self._spawn(self._every(600, 8, lambda: self.internet.run(self._session)))
         self._spawn(self.bgp.run(self._session))
 

@@ -2,8 +2,10 @@
 
 import asyncio
 import random
+import re
 import time
 from datetime import datetime, time as clock, timedelta, timezone
+from pathlib import Path
 
 import pytest
 
@@ -12,7 +14,8 @@ from engine.alerts import AlertRules, Notifier, describe, slack_message
 from engine.detectors import ContentDetector, EdgeTracker, LatencyDetector
 from engine.graph import assess
 from engine.internet import BgpWatcher, merge_ioda
-from engine.netguard import GuardedResolver, check_url, is_public
+from engine.netguard import GuardedResolver, check_url, is_internal, is_public
+from engine.settings import Settings, SettingsError, load, parse
 from engine.storage import Store, uptime
 from engine.tls import TlsWatcher
 from engine.topology import judge_dns, read_edge
@@ -268,19 +271,23 @@ def test_uptime_never_rounds_up_to_100():
 
 
 def test_lost_connection_is_not_recorded():
-    async def go(failing):
+    async def go(failing, no_internet):
         engine = SentinelEngine(platforms=[{"name": n, "url": f"https://{n}.test"} for n in "abcd"], global_verify=False, watchers=False)
 
         async def probe(p, delay=0.0):
             status = "DOWN" if p["name"] in failing else "OK"
             return {"name": p["name"], "url": p["url"], "status": status, "reason": "TIMEOUT", "total_ms": 1}
 
-        engine._probe_platform = probe
+        async def offline():
+            return no_internet
+
+        engine._probe_platform, engine._offline = probe, offline
         await engine.run_cycle()
         return engine.uptime_history(1)
 
-    assert asyncio.run(go("abcd")) == {}
-    assert asyncio.run(go("a"))["a"]["uptime_percent"] == 0
+    assert asyncio.run(go("abcd", no_internet=True)) == {}
+    assert asyncio.run(go("abcd", no_internet=False))["a"]["uptime_percent"] == 0  # a small stack can really fail all at once
+    assert asyncio.run(go("a", no_internet=True))["a"]["uptime_percent"] == 0
 
 
 NOON = datetime(2026, 1, 1, 12, tzinfo=timezone.utc)
@@ -357,3 +364,51 @@ def test_alert_delivery_retries_and_keeps_secrets_out_of_logs(caplog):
     assert "HTTP 404" in caplog.text and "secret" not in caplog.text
     with pytest.raises(ValueError):
         Notifier("hooks.test")
+
+
+def test_example_config_is_valid():
+    settings = load(Path(__file__).parents[1] / "sentinel.example.toml", required=True)
+    names = [p["name"] for p in settings.platforms]
+    assert "Stripe" in names and "My API" in names and "npm" not in names
+    assert settings.alert_rules.platforms == {"Stripe": "DEGRADED"} and settings.alert_rules.quiet_hours == (clock(22), clock(7))
+
+
+def test_config_picks_changes_and_adds_platforms(tmp_path):
+    assert load(tmp_path / "missing.toml").platforms == Settings().platforms
+    assert parse({}) == Settings()
+    found = parse({"watch": ["github"], "platforms": [{"name": "stripe", "alert": "never"}, {"name": "Mine", "url": "http://10.0.0.5:8080/health"}]})
+    github, stripe, mine = found.platforms
+    assert github["url"] == "https://api.github.com/rate_limit"
+    assert stripe["name"] == "Stripe" and stripe["status_page"] and found.alert_rules.platforms == {"Stripe": "NEVER"}
+    assert mine["group"] == "My services" and mine["depends_on"] == []
+
+
+@pytest.mark.parametrize("data, message", [
+    ({"intervall": 60}, "unknown setting 'intervall'"),
+    ({"interval": 5}, "at least 30"),
+    ({"interval": True}, "must be a number"),
+    ({"timeout": 60}, "between 1 and 20"),
+    ({"watch": ["Githb"]}, "'Githb' isn't built in"),
+    ({"watch": []}, "nothing to watch"),
+    ({"watch": [1]}, "list of names"),
+    ({"platforms": [{"url": "https://a.test"}]}, "needs a name"),
+    ({"platforms": [{"name": "A"}]}, "needs a url"),
+    ({"platforms": [{"name": "A", "url": "a.test"}]}, "isn't a full"),
+    ({"platforms": [{"name": "A", "url": "https://me:secret@a.test"}]}, "don't put a password"),
+    ({"platforms": [{"name": "A", "url": "https://a.test", "components": "("}]}, "valid pattern"),
+    ({"platforms": [{"name": "A", "url": "https://a.test"}, {"name": "a", "url": "https://b.test"}]}, "listed twice"),
+    ({"alerts": {"min_status": "bad"}}, "must be one of slow"),
+    ({"alerts": {"quiet_hours": "10pm"}}, "must look like"),
+    ({"alerts": {"timezone": "Mars"}}, "unknown timezone"),
+    ({"alerts": {"after_checks": 0}}, "at least 1"),
+])
+def test_config_mistakes_are_explained(data, message):
+    with pytest.raises(SettingsError, match=re.escape(message)):
+        parse(data)
+
+
+def test_internal_hosts_are_recognised():
+    for host, ip in [("db", None), ("app.internal", None), ("10.0.0.5", None), ("::1", None), ("app.example.com", "192.168.1.4")]:
+        assert is_internal(host, ip)
+    for host, ip in [("example.com", None), ("example.com", "1.1.1.1"), ("1.1.1.1", None)]:
+        assert not is_internal(host, ip)
