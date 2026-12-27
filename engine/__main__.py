@@ -2,11 +2,13 @@
 
 import argparse
 import asyncio
+import os
 import sys
 
 import aiohttp
 
 from .alerts import Notifier
+from .deepchecks import DeepChecks
 from .settings import load_default
 from .tls import ssl_context
 
@@ -20,10 +22,12 @@ async def send_test(notifier: Notifier) -> bool:
 def check_config() -> None:
     try:
         settings, notifier = load_default(), Notifier.from_env()
+        deep = DeepChecks(settings.deep_checks, settings.deep_interval, os.environ)
     except ValueError as exc:
         sys.exit(str(exc))
     print(f"Watching {len(settings.platforms)} platforms every {settings.interval:g} seconds: {', '.join(p['name'] for p in settings.platforms)}.")
     print(f"Alerts go to: {', '.join(notifier.channels) or 'nowhere, because no address is set'}.")
+    print(f"Deeper checks: {', '.join(deep.platforms) or 'none, because no key is set'}.")
 
 
 def test_alert() -> None:

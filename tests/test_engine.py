@@ -11,6 +11,7 @@ import pytest
 
 from engine import BlockedAddress, SentinelEngine
 from engine.alerts import AlertRules, Notifier, describe, slack_message
+from engine.deepchecks import DeepChecks, classify
 from engine.detectors import ContentDetector, EdgeTracker, LatencyDetector
 from engine.diagnosis import diagnose
 from engine.graph import assess
@@ -402,6 +403,11 @@ def test_config_picks_changes_and_adds_platforms(tmp_path):
     ({"alerts": {"quiet_hours": "10pm"}}, "must look like"),
     ({"alerts": {"timezone": "Mars"}}, "unknown timezone"),
     ({"alerts": {"after_checks": 0}}, "at least 1"),
+    ({"deep_interval": 5}, "at least 60"),
+    ({"deep_checks": [{"platform": "Nope"}]}, "isn't being watched"),
+    ({"deep_checks": [{"platform": "npm"}]}, "needs a url"),
+    ({"deep_checks": [{"platform": "OpenAI", "url": "http://api.openai.com/"}]}, "only be sent to an https"),
+    ({"deep_checks": [{"platform": "npm", "url": "https://a.test", "headers": {"X": "{key}"}}]}, "must name the variable"),
 ])
 def test_config_mistakes_are_explained(data, message):
     with pytest.raises(SettingsError, match=re.escape(message)):
@@ -461,3 +467,61 @@ def test_worse_incident_is_verified_again():
     assert not engine._update_incidents([dict(slow)], "t", False)
     assert engine._update_incidents([{**slow, "status": "DOWN", "reason": "TIMEOUT"}], "t", False)
     assert engine.incidents[0]["global_verify"] is None
+
+
+def test_deep_check_verdicts():
+    good = b'{"output": []}'
+    cases = [(200, good, "OK"), (200, b"{}", "FAILING"), (200, b"<html>", "FAILING"), (503, b"", "FAILING"), (529, b"", "FAILING"),
+             (401, b"", "KEY_REJECTED"), (429, b"", "RATE_LIMITED"), (404, b"", "MISCONFIGURED"), (302, b"", "MISCONFIGURED")]
+    for code, body, expected in cases:
+        assert classify(code, body, "output")["status"] == expected
+
+
+def test_deep_checks_need_their_own_key():
+    checks = Settings().deep_checks
+    assert DeepChecks(checks, env={"OPENAI_API_KEY": "k"}).platforms == []
+    ready = DeepChecks(checks, env={"SENTINEL_OPENAI_KEY": " k\n"})
+    assert ready.platforms == ["OpenAI"] and ready.checks["OpenAI"]["headers"] == {"Authorization": "Bearer k"}
+    with pytest.raises(ValueError, match="must be a test key") as error:
+        DeepChecks(checks, env={"SENTINEL_STRIPE_TEST_KEY": "sk_live_secret"})
+    assert "secret" not in str(error.value)
+    mine = parse({"watch": ["OpenAI"], "deep_checks": [{"platform": "openai", "json": {"model": "other"}}]}).deep_checks
+    assert [c["platform"] for c in mine] == ["OpenAI"] and mine[0]["json"] == {"model": "other"} and mine[0]["expect"] == "output"
+
+
+def test_deep_checks_retry_wait_and_reset(monkeypatch):
+    monkeypatch.setattr("engine.deepchecks.RETRY_DELAY", 0)
+    deep, answers, calls = DeepChecks([{"platform": "A", "url": "https://a.test"}]), [], []
+
+    async def request(session, check):
+        calls.append(1)
+        return {"status": answers.pop(0), "detail": "HTTP 503"}
+
+    deep._request = request
+
+    def run(*planned, **kw):
+        answers[:] = planned
+        calls.clear()
+        asyncio.run(deep.run(None, **kw))
+        return len(calls), deep.failing("A")
+
+    assert run("FAILING", "OK") == (2, False)  # one failure isn't enough
+    assert run("FAILING") == (0, False)  # not due yet
+    deep.reset("A")
+    assert run("FAILING", unreachable={"A"}) == (0, False)  # the normal check already knows
+    assert run("FAILING", "FAILING") == (2, True)
+    deep.reset("A")
+    assert not deep.failing("A")
+
+
+def test_failing_deep_check_makes_a_healthy_gateway_faulty():
+    platform = {"name": "A", "url": "https://a.test"}
+    engine = SentinelEngine(platforms=[platform])
+    raw = {"http_status": 401, "headers": JSON, "body": b"{}", "truncated": False, "total_ms": 50, "timings": {}}
+    assert engine.judge(platform, raw)["status"] == "OK"
+    engine.deep.state["A"] = {"status": "KEY_REJECTED", "detail": "HTTP 401"}
+    assert engine.judge(platform, raw)["status"] == "OK"  # our own mistake
+    engine.deep.state["A"] = {"status": "FAILING", "detail": "HTTP 503"}
+    result = engine.judge(platform, raw)
+    assert (result["status"], result["reason"]) == ("SOFT_OUTAGE", "DEEP_CHECK_FAILED")
+    assert diagnose(result, [], [])["evidence"][0]["text"] == "It answers, but a real request to it failed (HTTP 503)"

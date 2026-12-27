@@ -7,6 +7,7 @@ watch = ["GitHub", "OpenAI", "Stripe", "Cloudflare", "AWS us-east-1"]
 
 interval = 30  # seconds between checks, at least 30
 timeout = 5    # seconds before a check counts as timed out
+deep_interval = 300  # seconds between deeper checks, at least 60
 
 [alerts]
 min_status = "faulty"        # slow, faulty, down or never
@@ -27,3 +28,14 @@ group = "My services"
 depends_on = ["AWS", "Stripe"]
 # status_page = "https://status.example.com"  # must serve /api/v2/components.json
 # components = "^API"                         # which of its components matter to you
+
+# Send a real request to a service, to notice when it answers but doesn't work.
+# OpenAI, Anthropic, Stripe and GitHub only need their key in the environment. See the README.
+[[deep_checks]]
+platform = "My API"
+url = "https://api.example.com/v1/orders?limit=1"
+key_env = "MY_API_KEY"  # the name of the variable, not the key. The check is off until it's set
+headers = { Authorization = "Bearer {key}" }
+expect = "orders"       # a field the JSON answer must have
+# method = "POST"
+# json = { query = "test" }

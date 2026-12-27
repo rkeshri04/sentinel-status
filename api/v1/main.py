@@ -15,6 +15,7 @@ from pydantic import BaseModel, HttpUrl
 
 from engine import BlockedAddress, SentinelEngine
 from engine.alerts import Notifier
+from engine.deepchecks import DeepChecks
 from engine.settings import load_default
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -29,6 +30,7 @@ engine = SentinelEngine(
     global_verify=True,
     db_path=os.getenv("SENTINEL_DB", str(ROOT / "data" / "sentinel.db")),
     notifier=Notifier.from_env(),
+    deep=DeepChecks(settings.deep_checks, settings.deep_interval, os.environ),
 )
 
 

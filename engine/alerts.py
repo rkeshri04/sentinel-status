@@ -21,6 +21,7 @@ REASONS = {
     "SLOW_FOR_HOUR": "it's slow for this time of day", "BOT_CHALLENGE": "it serves a bot check instead of content",
     "CONTENT_TYPE_CHANGED": "it answers with the wrong kind of content",
     "CONTENT_SHRANK": "it answers with far less content than usual", "JSON_SHAPE_CHANGED": "it answers with incomplete data",
+    "DEEP_CHECK_FAILED": "it answers, but a real request to it failed",
     "UNEXPECTED_STATUS": "it answers with an unusual status code", "TOO_MANY_REDIRECTS": "it redirects in a loop",
 }
 

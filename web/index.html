@@ -191,7 +191,7 @@ const icon = s => ({
 const state = s => `<span class="st">${icon(s)}${esc(LABEL[s] || s)}</span>`;
 
 const REASON = {HEALTHY: 'No problem found', TIMEOUT: 'Timed out', DNS_LAG: 'Slow DNS lookup', TCP_TLS_LAG: 'Slow connection', BACKEND_TTFB_LAG: 'Slow response', SLOW_DRIFT: 'Getting steadily slower', SLOW_FOR_HOUR: 'Slow for this time of day', RATE_LIMITED: 'Up, but limiting our checks',
-  BOT_CHALLENGE: 'Serving a bot check instead of content', CONTENT_TYPE_CHANGED: 'Answering with the wrong kind of content', CONTENT_SHRANK: 'Answering with far less content than usual', JSON_SHAPE_CHANGED: 'Answering with incomplete data', UNEXPECTED_STATUS: 'Answering with an unusual status code', TOO_MANY_REDIRECTS: 'Redirects in a loop'};
+  BOT_CHALLENGE: 'Serving a bot check instead of content', CONTENT_TYPE_CHANGED: 'Answering with the wrong kind of content', CONTENT_SHRANK: 'Answering with far less content than usual', JSON_SHAPE_CHANGED: 'Answering with incomplete data', DEEP_CHECK_FAILED: 'Answering, but a real request failed', UNEXPECTED_STATUS: 'Answering with an unusual status code', TOO_MANY_REDIRECTS: 'Redirects in a loop'};
 const reason = r => {
   if (REASON[r]) return REASON[r];
   let m = /^HTTP_(\d+)$/.exec(r); if (m) return `Server error (HTTP ${m[1]})`;
@@ -216,6 +216,8 @@ const official = v => {
 
 const cause = (d, name) => !d ? '' : d.side === 'UNCLEAR' ? 'Not clear yet' : `${{HIGH: 'Almost certainly', MEDIUM: 'Probably', LOW: 'Possibly'}[d.confidence]} ${d.side === 'PLATFORM' ? `on ${name}’s side` : 'on Sentinel’s own network'}`;
 const why = (d, name) => d ? `<div class="full"><dt>Where the problem is</dt><dd>${esc(cause(d, name))}<ul>${d.evidence.map(e => `<li>${esc(e.text)}</li>`).join('')}</ul></dd></div>` : '';
+
+const deep = d => d && {OK: `Works, took ${fmt(d.total_ms)}`, FAILING: `Failed (${d.detail})`, KEY_REJECTED: 'Not checked, the key was rejected', RATE_LIMITED: 'Not checked, the key is over its limit', MISCONFIGURED: 'Not checked, the request wasn’t accepted'}[d.status];
 
 const parts = p => {
   if (!p.timings) return null;
@@ -280,7 +282,7 @@ function drawList() {
       <dl class="facts" id="facts${i}" ${on ? '' : 'hidden'}>
       ${fact('Address', `<a href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">${esc(p.url.replace(/^https?:\/\//, ''))}</a>`)}
       ${fact('Finding', esc(reason(p.reason)))}${why(p.diagnosis, p.name)}${fact('HTTP status', esc(p.http_status))}
-      ${fact('Usual response', p.baseline_ms ? fmt(p.baseline_ms) : p.status === 'DOWN' ? '' : 'Still learning')}
+      ${fact('Real request', esc(deep(p.deep)))}${fact('Usual response', p.baseline_ms ? fmt(p.baseline_ms) : p.status === 'DOWN' ? '' : 'Still learning')}
       ${(parts(p) || []).map(([n, v]) => fact(n, fmt(v))).join('')}
       ${fact('Answered from', esc([p.edge?.cdn, p.edge?.pop].filter(Boolean).join(', ')))}
       ${fact('Network', p.network && `${esc(p.network.owner)} (AS${esc(p.network.asn)})`)}

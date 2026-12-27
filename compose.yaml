@@ -11,6 +11,10 @@ services:
     environment:  # passed through from your shell or a .env file
       SENTINEL_SLACK_WEBHOOK_URL:
       SENTINEL_WEBHOOK_URL:
+      SENTINEL_OPENAI_KEY:
+      SENTINEL_ANTHROPIC_KEY:
+      SENTINEL_STRIPE_TEST_KEY:
+      SENTINEL_GITHUB_TOKEN:
       GLOBALPING_TOKEN:
       CLOUDFLARE_RADAR_TOKEN:
 

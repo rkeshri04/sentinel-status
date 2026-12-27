@@ -47,6 +47,21 @@ DEFAULT_PLATFORMS = [
     _p("Spotify", "Consumer apps", "https://api.spotify.com/v1/me", depends_on=["Google"]),
 ]
 
+# Real requests that run only when the user sets the key. Each one is free or costs a fraction of a cent a day.
+# The variables have their own names so that a key set for another program never starts spending here.
+DEEP_CHECKS = [
+    {"platform": "OpenAI", "key_env": "SENTINEL_OPENAI_KEY", "method": "POST", "url": "https://api.openai.com/v1/responses",
+     "headers": {"Authorization": "Bearer {key}"}, "expect": "output",
+     "json": {"model": "gpt-6-luna", "input": "Hi", "max_output_tokens": 16, "reasoning": {"effort": "none"}, "store": False}},
+    {"platform": "Anthropic", "key_env": "SENTINEL_ANTHROPIC_KEY", "method": "POST", "url": "https://api.anthropic.com/v1/messages",
+     "headers": {"x-api-key": "{key}", "anthropic-version": "2026-10-21"}, "expect": "content",
+     "json": {"model": "claude-haiku-5-5", "max_tokens": 1, "thinking": {"type": "disabled"}, "messages": [{"role": "user", "content": "Hi"}]}},
+    {"platform": "Stripe", "key_env": "SENTINEL_STRIPE_TEST_KEY", "key_prefixes": ["sk_test_", "rk_test_"], "method": "GET",
+     "url": "https://api.stripe.com/v1/balance", "headers": {"Authorization": "Bearer {key}"}, "expect": "available"},
+    {"platform": "GitHub", "key_env": "SENTINEL_GITHUB_TOKEN", "method": "GET", "url": "https://api.github.com/user",
+     "headers": {"Authorization": "Bearer {key}"}, "expect": "login"},
+]
+
 # Providers whose own health we probe directly.
 PROVIDER_PROBES = {"Cloudflare": "Cloudflare", "AWS": "AWS us-east-1", "Vercel": "Vercel"}
 

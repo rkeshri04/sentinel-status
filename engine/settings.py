@@ -11,11 +11,12 @@ from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 from .alerts import NEVER, AlertRules
-from .config import DEFAULT_PLATFORMS
+from .config import DEEP_CHECKS, DEFAULT_PLATFORMS
 
 LEVELS = {"slow": "DEGRADED", "faulty": "SOFT_OUTAGE", "down": "DOWN", "never": NEVER}
 KINDS = {str: (str, "text in quotes"), int: (int, "a whole number"), float: ((int, float), "a number"), list: (list, "a list"), dict: (dict, "a table")}
 MIN_INTERVAL = 30  # these are other people's APIs, so stay polite
+MIN_DEEP_INTERVAL = 60
 
 
 class SettingsError(ValueError):
@@ -28,6 +29,8 @@ class Settings:
     interval: float = MIN_INTERVAL
     timeout: float = 5.0
     alert_rules: AlertRules = field(default_factory=AlertRules)
+    deep_checks: List[dict] = field(default_factory=lambda: list(DEEP_CHECKS))
+    deep_interval: float = 300
 
 
 def _check_keys(table: Dict[str, Any], known: Dict[str, type], where: str) -> None:
@@ -98,6 +101,36 @@ def _platforms(data: Dict[str, Any]) -> tuple[List[dict], Dict[str, str]]:
     return list(chosen.values()), levels
 
 
+def _deep_checks(entries: List[Any], platforms: List[dict]) -> List[dict]:
+    watched = {p["name"].lower(): p["name"] for p in platforms}
+    checks = {c["platform"]: c for c in DEEP_CHECKS if c["platform"].lower() in watched}
+    seen = set()
+    for entry in entries:
+        if not isinstance(entry, dict) or not isinstance(entry.get("platform"), str):
+            raise SettingsError("deep_checks: every [[deep_checks]] entry needs a platform")
+        where = f"deep_checks, {entry['platform']}"
+        _check_keys(entry, {"platform": str, "key_env": str, "method": str, "url": str, "headers": dict, "json": dict, "expect": str}, where)
+        name = watched.get(entry["platform"].lower())
+        if not name:
+            raise SettingsError(f"{where}: this platform isn't being watched")
+        if name in seen:
+            raise SettingsError(f"{where}: listed twice")
+        seen.add(name)
+        check = {**checks.get(name, {}), **entry, "platform": name}
+        if not check.get("url"):
+            raise SettingsError(f"{where}: needs a url")
+        _check_url(check["url"], where)
+        headers = check.get("headers", {})
+        if not all(isinstance(value, str) for value in headers.values()):
+            raise SettingsError(f"{where}: every header must be text in quotes")
+        if check.get("key_env") and not check["url"].startswith("https://"):
+            raise SettingsError(f"{where}: a key may only be sent to an https:// address")
+        if any("{key}" in value for value in headers.values()) and not check.get("key_env"):
+            raise SettingsError(f"{where}: a header uses {{key}}, so 'key_env' must name the variable that holds it")
+        checks[name] = check
+    return list(checks.values())
+
+
 def _alert_rules(table: Dict[str, Any], levels: Dict[str, str]) -> AlertRules:
     _check_keys(table, {"min_status": str, "after_checks": int, "quiet_hours": str, "timezone": str}, "alerts")
     rules: Dict[str, Any] = {"platforms": levels}
@@ -122,14 +155,18 @@ def _alert_rules(table: Dict[str, Any], levels: Dict[str, str]) -> AlertRules:
 
 
 def parse(data: Dict[str, Any]) -> Settings:
-    _check_keys(data, {"watch": list, "interval": float, "timeout": float, "alerts": dict, "platforms": list}, "top level")
+    _check_keys(data, {"watch": list, "interval": float, "timeout": float, "deep_interval": float, "alerts": dict, "platforms": list, "deep_checks": list}, "top level")
     platforms, levels = _platforms(data)
     interval, timeout = data.get("interval", Settings.interval), data.get("timeout", Settings.timeout)
     if interval < MIN_INTERVAL:
         raise SettingsError(f"interval: must be at least {MIN_INTERVAL} seconds, to stay polite to the services being checked")
     if not 1 <= timeout <= 20:
         raise SettingsError("timeout: must be between 1 and 20 seconds")
-    return Settings(platforms, interval, timeout, _alert_rules(data.get("alerts", {}), levels))
+    deep_interval = data.get("deep_interval", Settings.deep_interval)
+    if deep_interval < MIN_DEEP_INTERVAL:
+        raise SettingsError(f"deep_interval: must be at least {MIN_DEEP_INTERVAL} seconds, because these checks use your own quota")
+    return Settings(platforms, interval, timeout, _alert_rules(data.get("alerts", {}), levels),
+                    _deep_checks(data.get("deep_checks", []), platforms), deep_interval)
 
 
 def load(path: Path, required: bool = False) -> Settings:

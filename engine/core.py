@@ -12,6 +12,7 @@ from yarl import URL
 
 from .alerts import SEVERITY, AlertRules, Notifier, make_alert
 from .config import DEFAULT_PLATFORMS
+from .deepchecks import DeepChecks
 from .detectors import ContentDetector, EdgeTracker, LatencyDetector
 from .diagnosis import diagnose
 from .graph import assess, build_edges
@@ -27,6 +28,7 @@ from .verifier import GlobalVerifierPlugin
 BODY_LIMIT = 64 * 1024
 PROBE_SPACING = 0.075  # seconds between probe starts; a burst drops packets and inflates every timing
 RECOVER_AFTER, RECOVER_LIMIT = 3, 20  # healthy checks in a row that close an incident; doubles with every relapse
+DEEP_TICK = 60  # how often to look for deeper checks that are due
 SMALL_STACK = 10  # with fewer platforms, most of them failing at once can be real
 
 
@@ -52,6 +54,7 @@ class SentinelEngine:
         watchers: bool = True,
         alert_rules: Optional[AlertRules] = None,
         notifier: Optional[Notifier] = None,
+        deep: Optional[DeepChecks] = None,
     ):
         self.platforms = platforms or DEFAULT_PLATFORMS
         self.interval = interval
@@ -60,6 +63,7 @@ class SentinelEngine:
         self.store = Store(db_path)
         self.alert_rules = alert_rules or AlertRules()
         self.notifier = notifier or Notifier()
+        self.deep = deep or DeepChecks()
         self.verifier = GlobalVerifierPlugin(cooldown_sec=global_cooldown) if global_verify else None
         names = [p["name"] for p in self.platforms]
         self.latency = {n: LatencyDetector(z_threshold, history_size, min_baseline_samples) for n in names}
@@ -188,7 +192,7 @@ class SentinelEngine:
             "total_ms": raw["total_ms"], "baseline_ms": None,
             "network": network,
             "tls": self.tls.state.get(host), "vendor": self.vendor.state.get(name),
-            "dns": (self.dns.state.get(host) or {}).get("status"),
+            "dns": (self.dns.state.get(host) or {}).get("status"), "deep": self.deep.state.get(name),
         }
         if "error" in raw:
             result.update(status="DOWN", reason=raw["error"])
@@ -201,6 +205,9 @@ class SentinelEngine:
             result.update(status="DOWN", reason=f"HTTP_{code}")
             return result
         self._track_edge(name, edge, network, "h3=" in headers.get("alt-svc", ""))
+        if self.deep.failing(name):  # the gateway answers, but the product behind it doesn't work
+            result.update(status="SOFT_OUTAGE", reason="DEEP_CHECK_FAILED")
+            return result
         if code == 429:  # alive, but the response says nothing about speed or content
             result["reason"] = "RATE_LIMITED"
             return result
@@ -340,6 +347,9 @@ class SentinelEngine:
         ts = utc_timestamp()
         results = await asyncio.gather(*(self._probe_platform(p, i * PROBE_SPACING) for i, p in enumerate(self.platforms)))
         by_name = {r["name"]: r for r in results}
+        for r in results:
+            if r["status"] == "DOWN":
+                self.deep.reset(r["name"])
         issues = [r for r in results if r["status"] != "OK"]
         local_outage = len(issues) > len(self.platforms) * 0.6
         if local_outage and len(self.platforms) < SMALL_STACK:
@@ -421,6 +431,10 @@ class SentinelEngine:
                 asyncio.get_running_loop().call_exception_handler({"message": "Sentinel watcher failed", "exception": exc})
             await asyncio.sleep(seconds)
 
+    async def _run_deep_checks(self) -> None:
+        platforms = self.latest_snapshot["platforms"].values()
+        await self.deep.run(self._session, {r["name"] for r in platforms if r["status"] == "DOWN"})
+
     def _start_watchers(self) -> None:
         https = sorted({self.hosts[p["name"]] for p in self.platforms if URL(p["url"]).scheme == "https" and URL(p["url"]).port == 443})
         self._spawn(self._every(60, 4, lambda: self.vendor.run(self._session, self.platforms)))
@@ -428,6 +442,8 @@ class SentinelEngine:
         self._spawn(self._every(300, 18, lambda: self.dns.run(self._public_hosts())))
         self._spawn(self._every(600, 8, lambda: self.internet.run(self._session)))
         self._spawn(self.bgp.run(self._session))
+        if self.deep.platforms:
+            self._spawn(self._every(DEEP_TICK, 6, self._run_deep_checks))
 
     async def start(self) -> None:
         """Start the background monitoring loop until stop() is called."""

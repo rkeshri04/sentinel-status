@@ -14,6 +14,8 @@ def _from_failure(result: Dict[str, Any]) -> Optional[Evidence]:
     reason = result["reason"]
     if reason.startswith("HTTP_"):
         return 2, f"It answered with a server error (HTTP {reason[5:]}), so the connection to it works"
+    if reason == "DEEP_CHECK_FAILED":
+        return 2, f"It answers, but a real request to it failed ({result['deep']['detail']})"
     if "Certificate" in reason:
         return 2, "Its certificate isn't valid"
     if "DNSError" in reason and result.get("dns") == "CONSISTENT":
