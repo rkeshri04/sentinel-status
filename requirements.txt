@@ -1,0 +1,5 @@
+aiohttp>=3.11
+certifi
+dnspython>=2.6
+fastapi
+uvicorn

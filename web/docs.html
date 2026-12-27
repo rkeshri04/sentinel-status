@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sentinel API</title>
+<meta name="description" content="Reference for the Sentinel API: platform status, incidents and on-demand site checks.">
+<meta name="theme-color" content="#0a0a0a">
+<link rel="icon" type="image/svg+xml" href="/icon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#0a0a0a;--raised:#111;--line:rgba(255,255,255,.1);--ink:#ededed;--dim:#a0a0a0;--blue:#6aabf1;--mono:"Geist Mono",ui-monospace,Menlo,monospace}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html{scroll-padding-top:84px;scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 Geist,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+a{color:inherit;text-underline-offset:3px}
+h1,h2,h3,p,dl,dd,pre{margin:0}
+code,pre{font-family:var(--mono);font-size:13px}
+:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.wrap{max-width:1240px;margin:auto;padding-inline:20px}
+header{position:sticky;top:0;z-index:2;background:var(--bg);border-bottom:1px solid var(--line)}
+header .wrap{display:flex;align-items:center;gap:20px;height:60px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:600;letter-spacing:-.01em;text-decoration:none;white-space:nowrap;margin-right:auto}
+.brand svg{flex:none}
+header nav{display:flex;gap:4px;font-size:14px}
+header nav a{color:var(--dim);text-decoration:none;padding:10px}
+header nav a:hover,header nav [aria-current]{color:var(--ink)}
+.page{display:grid;grid-template-columns:190px minmax(0,1fr);gap:56px}
+.side{position:sticky;top:60px;align-self:start;padding-top:56px;font-size:14px}
+.side a{display:block;color:var(--dim);text-decoration:none;padding:6px 0}
+.side a:hover,.side a.on{color:var(--ink)}
+.intro{padding-block:52px 48px}
+h1{font-size:clamp(34px,5vw,52px);font-weight:600;letter-spacing:-.045em;line-height:1.05}
+.intro>p{margin-top:16px;font-size:17px;color:var(--dim);max-width:62ch}
+.base{display:grid;grid-template-columns:repeat(3,auto);justify-content:start;gap:14px 48px;margin-top:28px}
+dt{font-size:13px;color:var(--dim)}
+section{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:44px;padding-block:48px;border-top:1px solid var(--line)}
+h2{font-size:24px;font-weight:600;letter-spacing:-.03em;line-height:1.2}
+.route{display:flex;gap:10px;align-items:baseline;margin:10px 0 16px;font-family:var(--mono);font-size:14px;overflow-wrap:anywhere}
+.route b{font-weight:500;color:var(--blue)}
+.about{color:#c4c4c4}
+h3{font-size:14px;font-weight:600;margin-top:28px}
+.fields>div{padding:12px 0;border-bottom:1px solid var(--line)}
+.fields>div:last-child{border:0}
+.fields dt{color:var(--ink);display:flex;flex-wrap:wrap;gap:2px 10px;align-items:baseline}
+.fields dt code{overflow-wrap:anywhere}
+.fields dt span{color:var(--dim)}
+.fields dd{font-size:14px;color:var(--dim)}
+.panel{position:sticky;top:84px;align-self:start;border:1px solid var(--line);border-radius:12px;background:var(--raised);overflow:hidden}
+.bar{display:flex;align-items:center;gap:4px;border-bottom:1px solid var(--line);padding:6px 8px}
+.bar button{border:0;background:none;color:var(--dim);font:inherit;font-size:13px;padding:7px 10px;border-radius:6px;cursor:pointer}
+.bar button:hover{color:var(--ink)}
+.bar [aria-pressed=true]{background:#2a2a2a;color:var(--ink)}
+.copy{margin-left:auto}
+pre{padding:16px;overflow:auto;line-height:1.65;tab-size:2}
+.res{max-height:380px;border-top:1px solid var(--line)}
+.k{color:#9dc8f7}.s{color:#ededed}.n{color:#6aabf1}.p{color:#8f8f8f}
+form{display:flex;flex-wrap:wrap;gap:10px;align-items:end;padding:14px 16px;border-top:1px solid var(--line)}
+form label{flex:1 1 130px;font-size:13px;color:var(--dim)}
+form label.check{display:flex;align-items:center;gap:8px;flex:1 1 100%;cursor:pointer}
+form input:not([type=checkbox]),select{display:block;width:100%;height:40px;margin-top:4px;background:var(--bg);border:1px solid var(--line);border-radius:8px;color:var(--ink);font:inherit;font-size:16px;padding:0 10px}
+input[type=checkbox]{width:17px;height:17px;margin:0;accent-color:#338ced}
+.send{height:40px;padding:0 16px;border:0;border-radius:8px;background:var(--ink);color:#0a0a0a;font:inherit;font-size:14px;font-weight:500;cursor:pointer}
+.send:hover{background:#fff}.send:disabled{background:#333;color:var(--dim)}
+.meta{border-top:1px solid var(--line);padding:9px 16px;font-size:13px;color:var(--dim)}
+footer{border-top:1px solid var(--line);padding-block:24px 40px;font-size:14px;color:var(--dim)}
+@media(max-width:1020px){section{grid-template-columns:minmax(0,1fr);gap:28px}.panel{position:static}}
+@media(max-width:760px){
+ .page{display:block}
+ .side{top:60px;z-index:1;display:flex;gap:20px;overflow-x:auto;padding:4px 0;background:var(--bg);border-bottom:1px solid var(--line)}
+ .side a{flex:none;padding:9px 0}
+ html{scroll-padding-top:120px}
+ .intro{padding-block:36px}
+ .base{grid-template-columns:minmax(0,1fr)}
+ header .wrap{gap:8px}
+}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <a class="brand" href="/"><svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 2h4.5v3h2.25V2h4.5v3h2.25V2H21v8l-3.5 3.5L19.5 22H15v-3a3 3 0 0 0-6 0v3H4.5l2-8.5L3 10Z"/></svg>Sentinel</a>
+  <nav aria-label="Main"><a href="/">Status</a><a href="/docs" aria-current="page">API</a></nav>
+</div></header>
+<div class="wrap page">
+  <nav class="side" id="side" aria-label="Endpoints"></nav>
+  <main>
+    <div class="intro">
+      <h1>API reference</h1>
+      <p>Read live platform status, incidents and early warnings, or check any site on demand. Every response is JSON, and you can send each request from this page.</p>
+      <dl class="base"><div><dt>Base URL</dt><dd><code id="origin"></code></dd></div><div><dt>Authentication</dt><dd>None</dd></div><div><dt>New results</dt><dd>About every 30 seconds</dd></div></dl>
+    </div>
+    <div id="ends"></div>
+    <footer>Building a client? Use the <a href="/openapi.json">OpenAPI schema</a>.</footer>
+  </main>
+</div>
+<script>
+{
+const T = '2026-01-15T09:30:00Z';
+const github = {name: 'GitHub', group: 'Developer platforms', url: 'https://api.github.com/rate_limit', status: 'OK', reason: 'HEALTHY', total_ms: 87.2, baseline_ms: 84.1, network: {ip: '140.82.114.5', asn: 36459, org: 'GITHUB', prefix: '140.82.114.0/24', owner: 'GitHub'}, tls: {expires_in_days: 88, issuer: 'Let’s Encrypt', protocol: 'h2', tls_version: 'TLSv1.3'}, vendor: {state: 'OPERATIONAL', components: [], since: null}, dns: 'CONSISTENT', http_status: 200, timings: {dns_ms: 12.9, tcp_tls_ms: 41.6, backend_ttfb_ms: 32.5, download_ms: 0.2}, edge: {cdn: null, pop: null}};
+const openai = {id: 12, timestamp: T, name: 'OpenAI', url: 'https://api.openai.com/v1/models', status: 'DOWN', reason: 'TIMEOUT', total_ms: 5000, ended: '2026-01-15T09:52:00Z', checks: 44, vendor_acknowledged: '2026-01-15T09:38:00Z', lead_minutes: 8, last_seen: '2026-01-15T09:51:30Z', global_verify: {verdict: 'REGIONAL_OUTAGE', failed_regions: ['AS/JP'], healthy_regions: [{region: 'EU/DE', total_ms: 51}]}};
+const RESULT = [
+  ['status', 'string', 'OK, DEGRADED when slower than usual, SOFT_OUTAGE when it answers but the response looks wrong, or DOWN on a timeout, connection error or HTTP 5xx.'],
+  ['total_ms', 'number', 'Total time for the check. Equals the timeout when a check times out, and 0 when the connection fails.'],
+  ['timings', 'object', 'dns_ms, tcp_tls_ms, backend_ttfb_ms and download_ms. Together they add up to total_ms. Missing when no response arrived.'],
+  ['reason', 'string', 'Why it has this status. Slow: DNS_LAG, TCP_TLS_LAG, BACKEND_TTFB_LAG, SLOW_DRIFT or SLOW_FOR_HOUR. Faulty: BOT_CHALLENGE, UNEXPECTED_STATUS, CONTENT_TYPE_CHANGED, CONTENT_SHRANK or JSON_SHAPE_CHANGED. Down: TIMEOUT, TOO_MANY_REDIRECTS, HTTP_ and the code, or CONN_ERROR and its name. Otherwise HEALTHY or RATE_LIMITED.'],
+  ['edge', 'object', 'The CDN that answered and the airport code of its location, when the headers reveal them.'],
+];
+const VERIFY = ['global_verify', 'object', 'Result from up to six continents. The verdict is LOCAL_ISP_ONLY when no region failed, REGIONAL_OUTAGE for one to three, or GLOBAL_OUTAGE_CONFIRMED for four or more. SKIPPED_COOLDOWN means it ran within the last 3 minutes, and PLUGIN_ values mean it couldn’t run.'];
+const ENDS = [
+  {id: 'status', name: 'All platforms', method: 'GET', path: '/status', about: 'Returns the latest check of every monitored platform. Until the first check finishes, status is INITIALIZING and platforms is empty.',
+   fields: [['timestamp', 'string', 'When the check cycle started, in UTC.'], ['summary', 'object', 'Counts: total, healthy and anomalies.'], ['local_network_degraded', 'boolean', 'True when more than 60% of platforms fail at once, which points to the monitor’s own network.'], ['correlations', 'array', 'Providers shared by two or more failing platforms.'], ['risks', 'array', 'Platforms likely to fail next because something they depend on is failing.'], ['detection', 'object', 'How many minutes, on average, incidents were found before the vendor’s status page showed them.'], ['platforms', 'object', 'Results keyed by platform name. See One platform for the fields.']],
+   example: {timestamp: T, local_network_degraded: false, interval_sec: 30, summary: {total: 31, healthy: 31, anomalies: 0}, correlations: [], risks: [], detection: {incidents: 1, acknowledged_by_vendor: 1, mean_lead_minutes: 8}, platforms: {GitHub: github}}},
+  {id: 'platform', name: 'One platform', method: 'GET', path: '/status/{platform_name}', about: 'Returns the latest check of a single platform. Names aren’t case-sensitive. An unknown name returns 404.',
+   params: [['platform_name', 'path, required', 'A monitored platform, such as GitHub.']],
+   inputs: [{key: 'platform_name', label: 'Platform', value: 'GitHub', options: ['GitHub']}],
+   fields: [...RESULT, ['baseline_ms', 'number or null', 'Usual response time, by hour of day once a few days of history exist. Null at first.'], ['network', 'object or null', 'The IP address, network owner and route behind the platform.'], ['tls', 'object or null', 'Days until the certificate expires, its issuer, and the best protocol offered.'], ['dns', 'string or null', 'CONSISTENT when public resolvers and the authoritative server agree. Otherwise DIVERGENT, RESOLVER_FAILURE, POISONED or UNKNOWN.'], ['vendor', 'object or null', 'What the platform’s own status page says. PROBLEM means a component we check is affected, and PROBLEM_ELSEWHERE means a different one is.'], [VERIFY[0], VERIFY[1], 'Regional check, only present during a problem. See Check a site.']],
+   example: github},
+  {id: 'incidents', name: 'Incidents', method: 'GET', path: '/incidents', about: 'Returns recent problems, newest first. One outage is one entry, however long it lasts. The last 100 survive a restart. Nothing new is recorded while local_network_degraded is true.',
+   params: [['limit', 'query, optional', 'How many to return, from 1 to 100. The default is 25.']],
+   inputs: [{key: 'limit', label: 'Limit', value: '25', type: 'number', min: 1, max: 100}],
+   fields: [['count', 'number', 'How many incidents this response contains.'], ['timestamp, ended', 'string', 'When the incident started and ended. ended is null while it’s ongoing.'], ['vendor_acknowledged', 'string or null', 'When the vendor’s status page first showed the problem.'], ['lead_minutes', 'number or null', 'How much earlier this server found it. Negative when the vendor was first.'], ['checks', 'number', 'How many checks in a row failed.']],
+   example: {count: 1, detection: {incidents: 1, acknowledged_by_vendor: 1, mean_lead_minutes: 8}, incidents: [openai]}},
+  {id: 'signals', name: 'Early warnings', method: 'GET', path: '/signals', about: 'Returns changes that often come before an outage, newest first. They’re kept in memory, so a restart clears them.',
+   params: [['limit', 'query, optional', 'How many to return, from 1 to 200. The default is 50.']],
+   inputs: [{key: 'limit', label: 'Limit', value: '50', type: 'number', min: 1, max: 200}],
+   fields: [['type', 'string', 'Location or network: EDGE_MOVED, CDN_CHANGED, NETWORK_CHANGED. Routing: BGP_WITHDRAWAL, BGP_ORIGIN_CHANGED. DNS: DNS_DIVERGENT, DNS_POISONED, DNS_RESOLVER_FAILURE, RESOLVER_OUTAGE. Security and protocol: CERT_EXPIRING, CERT_ISSUER_CHANGED, HTTP2_DROPPED, HTTP3_DROPPED.'], ['platform', 'string or null', 'The affected platform, if there is one.'], ['message', 'string', 'What changed, in plain words.']],
+   example: {count: 1, signals: [{timestamp: T, type: 'EDGE_MOVED', platform: 'Discord', message: 'Discord now answers from ORD, usually IAD'}]}},
+  {id: 'graph', name: 'Dependencies', method: 'GET', path: '/graph', about: 'Returns which platforms rely on which providers, and who is at risk while a provider is failing.',
+   fields: [['edges', 'array', 'Links from a provider to a platform. source is declared for known dependencies and observed for those seen in live responses.'], ['risks', 'array', 'Each failing provider with the platforms already affected and those at_risk.']],
+   example: {edges: [{from: 'AWS', to: 'Stripe', source: 'observed'}], risks: []}},
+  {id: 'internet', name: 'Internet health', method: 'GET', path: '/internet', about: 'Returns possible country-wide outages and the state of the live routing feed.',
+   fields: [['countries', 'array', 'Countries where at least two IODA data sources show an outage.'], ['reported', 'array', 'Outages listed by Cloudflare Radar. Empty unless the server has a CLOUDFLARE_RADAR_TOKEN.'], ['bgp', 'object', 'Whether the RIPE RIS feed is connected, and how many routes it watches.']],
+   example: {countries: [], reported: [], checked: 1768469400, bgp: {connected: true, routes_watched: 31, updates_seen: 12}}},
+  {id: 'probe', name: 'Check a site', method: 'POST', path: '/probe', about: 'Checks any address from the server and returns the result. It isn’t added to history or incidents. Private network addresses return 400, and invalid ones return 422.',
+   params: [['url', 'body, required', 'Full address, including http:// or https://.'], ['global_verify', 'body, optional', 'Also check from six continents. Takes up to 20 seconds. The default is false.']],
+   inputs: [{key: 'url', label: 'Address', value: 'https://github.com'}, {key: 'global_verify', label: 'Also check from six continents', type: 'checkbox'}],
+   fields: [...RESULT, VERIFY],
+   example: {name: 'on_demand', url: 'https://github.com/', status: 'OK', total_ms: 87.2, reason: 'HEALTHY', http_status: 200, timings: github.timings, edge: github.edge}},
+  {id: 'health', name: 'Health', method: 'GET', path: '/health', about: 'Confirms the API is running. Use it for uptime checks and load balancers.',
+   fields: [['status', 'string', 'Always ok when the API can answer.'], ['last_cycle', 'string or null', 'When the latest completed check cycle started. Null until the first one finishes.']],
+   example: {status: 'ok', last_cycle: T}},
+];
+
+const $ = id => document.getElementById(id);
+const esc = v => String(v).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const paint = v => JSON.stringify(v, null, 2).replace(/("(?:\\.|[^"\\])*")(\s*:)?|(-?\d[\d.eE+-]*|true|false|null)|([{}[\],])|[&<>]/g,
+  (m, str, colon, lit, punc) => str ? `<span class="${colon ? 'k' : 's'}">${esc(str)}</span>${colon ? '<span class="p">:</span>' : ''}` : lit ? `<span class="n">${lit}</span>` : punc ? `<span class="p">${punc}</span>` : esc(m));
+const LANGS = [['curl', 'cURL'], ['js', 'JavaScript'], ['py', 'Python']];
+let lang = 'curl';
+
+function request(e) {
+  const v = {}; let path = e.path;
+  for (const i of e.inputs || []) { const el = $(`${e.id}-${i.key}`); v[i.key] = i.type === 'checkbox' ? el.checked : el.value.trim(); }
+  if (e.id === 'platform') path = '/status/' + encodeURIComponent(v.platform_name);
+  if (v.limit) path += '?limit=' + encodeURIComponent(v.limit);
+  return {url: location.origin + path, body: e.method === 'POST' ? v : null};
+}
+function code(e) {
+  const {url, body} = request(e), j = body && JSON.stringify(body), q = s => `'${s.replace(/'/g, "'\\''")}'`;
+  if (lang === 'curl') return body ? `curl -X POST ${q(url)} \\\n  -H 'Content-Type: application/json' \\\n  -d ${q(j)}` : `curl ${q(url)}`;
+  if (lang === 'js') return body
+    ? `const res = await fetch(${JSON.stringify(url)}, {\n  method: "POST",\n  headers: { "Content-Type": "application/json" },\n  body: JSON.stringify(${j}),\n});\nconst data = await res.json();`
+    : `const res = await fetch(${JSON.stringify(url)});\nconst data = await res.json();`;
+  const py = body && `{"url": ${JSON.stringify(body.url)}, "global_verify": ${body.global_verify ? 'True' : 'False'}}`;
+  return `import requests\n\nres = requests.${body ? 'post' : 'get'}(\n    ${JSON.stringify(url)},\n${body ? `    json=${py},\n` : ''}    timeout=30,\n)\ndata = res.json()`;
+}
+const fields = (t, l) => l ? `<h3>${t}</h3><dl class="fields">${l.map(([n, k, d]) => `<div><dt><code>${n}</code><span>${k}</span></dt><dd>${d}</dd></div>`).join('')}</dl>` : '';
+const input = (e, i) => {
+  const id = `${e.id}-${i.key}`;
+  if (i.type === 'checkbox') return `<label class="check" for="${id}"><input type="checkbox" id="${id}">${i.label}</label>`;
+  return `<label for="${id}">${i.label}${i.options ? `<select id="${id}">${i.options.map(o => `<option>${o}</option>`).join('')}</select>` : `<input id="${id}" type="${i.type || 'text'}" value="${i.value}" ${i.max ? `min="${i.min}" max="${i.max}"` : ''} spellcheck="false" autocapitalize="none">`}</label>`;
+};
+
+$('origin').textContent = location.origin;
+$('side').innerHTML = ENDS.map(e => `<a href="#${e.id}">${e.name}</a>`).join('');
+$('ends').innerHTML = ENDS.map(e => `<section id="${e.id}" aria-labelledby="${e.id}-h"><div>
+  <h2 id="${e.id}-h">${e.name}</h2><p class="route"><b>${e.method}</b><span>${e.path}</span></p><p class="about">${e.about}</p>
+  ${fields('Parameters', e.params)}${fields('Response', e.fields)}</div>
+  <div class="panel"><div class="bar">${LANGS.map(([k, n]) => `<button type="button" data-lang="${k}">${n}</button>`).join('')}<button type="button" class="copy">Copy</button></div>
+  <pre class="req" tabindex="0" aria-label="Request code"></pre>
+  <form novalidate>${(e.inputs || []).map(i => input(e, i)).join('')}<button class="send">Send request</button></form>
+  <p class="meta" aria-live="polite">Example response</p><pre class="res" tabindex="0" aria-label="Response">${paint(e.example)}</pre></div></section>`).join('');
+
+const each = f => ENDS.forEach(e => f(e, $(e.id)));
+const draw = () => each((e, s) => {
+  s.querySelector('.req').textContent = code(e);
+  s.querySelectorAll('[data-lang]').forEach(b => b.setAttribute('aria-pressed', b.dataset.lang === lang));
+});
+each((e, s) => {
+  s.querySelector('form').addEventListener('input', draw);
+  s.querySelector('.bar').addEventListener('click', async ev => {
+    const b = ev.target.closest('button'); if (!b) return;
+    if (b.dataset.lang) {
+      const y = b.getBoundingClientRect().top;
+      lang = b.dataset.lang; draw();
+      scrollBy({top: b.getBoundingClientRect().top - y, behavior: 'instant'});
+      return;
+    }
+    const pre = s.querySelector('.req');
+    try { await navigator.clipboard.writeText(pre.textContent); b.textContent = 'Copied'; }
+    catch { getSelection().selectAllChildren(pre); b.textContent = 'Selected'; } // clipboard needs HTTPS or localhost
+    setTimeout(() => b.textContent = 'Copy', 1500);
+  });
+  s.querySelector('form').addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const {url, body} = request(e), b = s.querySelector('.send'), meta = s.querySelector('.meta'), out = s.querySelector('.res');
+    b.disabled = true; b.textContent = 'Sending'; meta.textContent = 'Waiting for the response';
+    const t = performance.now();
+    try {
+      const r = await fetch(url, {cache: 'no-store', signal: AbortSignal.timeout(60000), ...(body && {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)})});
+      const text = await r.text(), ms = Math.round(performance.now() - t);
+      meta.textContent = `Live response: HTTP ${r.status} in ${ms.toLocaleString('en-US')} ms`;
+      try { out.innerHTML = paint(JSON.parse(text)); } catch { out.textContent = text; }
+      out.scrollTop = 0;
+    } catch { meta.textContent = 'No response. Make sure the server is running, then try again.'; out.textContent = ''; }
+    b.disabled = false; b.textContent = 'Send request';
+  });
+});
+draw();
+
+fetch('/status').then(r => r.json()).then(d => {
+  const names = Object.keys(d.platforms || {}).sort(), sel = $('platform-platform_name'), was = sel.value;
+  if (!names.length) return;
+  sel.replaceChildren(...names.map(n => new Option(n, n, false, n === was))); draw();
+}).catch(() => {});
+
+const mark = () => {
+  let cur = '';
+  each((e, s) => { if (s.getBoundingClientRect().top < 200) cur = e.id; });
+  if (innerHeight + scrollY >= document.documentElement.scrollHeight - 4) cur = ENDS.at(-1).id;
+  for (const a of $('side').children) a.classList.toggle('on', a.hash === '#' + cur);
+};
+addEventListener('scroll', mark, {passive: true}); mark();
+}
+</script>
+</body>
+</html>

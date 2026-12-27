@@ -1,0 +1,122 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.svg">
+    <img src="docs/images/logo-light.svg" width="96" alt="Sentinel logo">
+  </picture>
+</p>
+
+<h1 align="center">Sentinel</h1>
+
+<p align="center">Know when the services you build on are failing, even when their status page says they aren't.</p>
+
+<p align="center">
+  <a href="../../actions/workflows/tests.yml"><img src="../../actions/workflows/tests.yml/badge.svg" alt="Tests"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
+  <img src="https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white" alt="Python 3.11 or newer">
+  <img src="https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white" alt="Built with FastAPI">
+  <img src="https://img.shields.io/badge/storage-SQLite-003B57?logo=sqlite&logoColor=white" alt="Stores data in SQLite">
+</p>
+
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#features">Features</a> ·
+  <a href="#api">API</a> ·
+  <a href="#configuration">Configuration</a> ·
+  <a href="#contributing">Contributing</a>
+</p>
+
+![Sentinel status page listing monitored platforms with their response times](docs/images/status.png)
+
+Sentinel checks the live API and sign-in endpoints of 31 services, including GitHub, OpenAI, AWS, Stripe, npm and PyPI. It tells you what is down, what is slowing down, and what may fail next. It's self-hosted and needs no API keys.
+
+## Quick start
+
+You need Python 3.11 or newer.
+
+```sh
+# from the project folder
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+uvicorn api.v1.main:app --port 8000
+```
+
+Open <http://localhost:8000>. The first results appear within a few seconds.
+
+## Features
+
+- **Checks what matters.** Probes real API gateways instead of cached homepages, every 30 seconds.
+- **Catches "200 OK, but broken".** Flags bot walls, shrunken pages, missing JSON fields and unusual status codes.
+- **Notices slow creep.** Combines spike detection, drift detection and hour-of-day baselines.
+- **Compares with the vendor.** Reads official status pages by component and records who noticed first.
+- **Predicts the blast radius.** Works out which services share a CDN or cloud, and lists who is at risk when one fails.
+- **Warns early.** Watches CDN locations, DNS resolvers, certificates and live BGP routes.
+- **Confirms from outside.** Rechecks failures from six continents with [Globalping](https://globalping.io).
+- **Checks any site.** Run a one-off check from the page or the API. Private network addresses are blocked.
+
+## API
+
+The full reference is at `/docs` on your server, where you can send every request from the page.
+
+![Sentinel API reference with a request example and its response](docs/images/api.png)
+
+| Endpoint | Returns |
+|---|---|
+| `GET /status` | Latest check of every platform |
+| `GET /status/{platform_name}` | Latest check of one platform |
+| `GET /incidents` | Recent problems and how early they were found |
+| `GET /signals` | Early warnings: routing, DNS, certificate and CDN changes |
+| `GET /graph` | Who depends on whom, and who is at risk |
+| `GET /internet` | Country-wide outages and the live routing feed |
+| `POST /probe` | A one-off check of any public URL |
+| `GET /health` | Whether the server is running |
+
+```sh
+curl http://localhost:8000/status/GitHub
+```
+
+## Configuration
+
+Choose what to monitor in [`engine/config.py`](engine/config.py). Each platform is one entry.
+
+| Environment variable | Purpose | Default |
+|---|---|---|
+| `SENTINEL_DB` | Where history is stored | `data/sentinel.db` |
+| `GLOBALPING_TOKEN` | Raises the limit on worldwide checks | none |
+| `CLOUDFLARE_RADAR_TOKEN` | Adds outages reported by Cloudflare Radar | none |
+
+> [!IMPORTANT]
+> Sentinel has no login, and `/probe` has no rate limit. Put it behind a reverse proxy with rate limiting before you expose it to the internet.
+
+## How it works
+
+```mermaid
+flowchart LR
+  P[Probes] --> D[Detectors]
+  W[DNS, TLS, BGP and<br>status page watchers] --> D
+  D --> I[Incidents and<br>blast radius]
+  I --> A[API]
+  A --> S[Status page]
+```
+
+It's one Python process with a SQLite file. The web pages have no build step.
+
+Time-of-day baselines start after about three days of data. Until then, Sentinel compares against recent checks.
+
+## Contributing
+
+Bug reports and pull requests are welcome. Run the tests before you send a change:
+
+```sh
+pip install pytest
+python -m pytest
+```
+
+Found a security problem? See [SECURITY.md](SECURITY.md) instead of opening an issue.
+
+## Thanks
+
+Sentinel relies on free public data from [RIPE RIS](https://ris-live.ripe.net), [IODA](https://ioda.inetintel.cc.gatech.edu), [Team Cymru](https://www.team-cymru.com/ip-asn-mapping) and [Globalping](https://globalping.io). It isn't affiliated with any of the services it monitors.
+
+## License
+
+[MIT](LICENSE)

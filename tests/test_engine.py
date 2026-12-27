@@ -1,0 +1,222 @@
+"""Offline tests: no network needed. Run with `python -m pytest` from the project root."""
+
+import asyncio
+import random
+import time
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from engine import BlockedAddress, SentinelEngine
+from engine.detectors import ContentDetector, EdgeTracker, LatencyDetector
+from engine.graph import assess
+from engine.internet import BgpWatcher, merge_ioda
+from engine.netguard import GuardedResolver, check_url, is_public
+from engine.storage import Store
+from engine.tls import TlsWatcher
+from engine.topology import judge_dns, read_edge
+from engine.vendor_status import VendorStatus
+
+JSON = {"Content-Type": "application/json"}
+
+
+@pytest.mark.parametrize("ip", ["127.0.0.1", "10.0.0.5", "192.168.1.1", "172.16.0.1", "169.254.169.254", "100.64.0.1", "0.0.0.0", "224.0.0.1",
+                                "::1", "fe80::1%en0", "fd00::1", "::ffff:127.0.0.1", "64:ff9b::7f00:1", "2002:7f00:1::"])
+def test_private_addresses_are_blocked(ip):
+    assert not is_public(ip)
+
+
+def test_public_addresses_and_urls():
+    assert is_public("1.1.1.1") and is_public("2606:4700:4700::1111")
+    check_url("https://example.com/")
+    for url in ("http://127.0.0.1/", "http://[::1]:8000/", "ftp://example.com/", "file:///etc/passwd"):
+        with pytest.raises(BlockedAddress):
+            check_url(url)
+
+
+def test_hostname_pointing_at_private_ip_is_blocked():
+    async def resolve(host):
+        return await GuardedResolver().resolve(host, 80)
+
+    for host in ("localhost", "2130706433"):  # the second is 127.0.0.1 written as an integer
+        with pytest.raises((BlockedAddress, OSError)):
+            asyncio.run(resolve(host))
+
+
+def test_redirect_to_private_address_is_blocked():
+    """A public site must not be able to bounce the checker inside the network."""
+    from contextlib import asynccontextmanager
+
+    class Response:
+        status, url, headers = 302, "https://example.com/", {"Location": "http://169.254.169.254/latest/meta-data"}
+
+    class Session:
+        calls = []
+
+        @asynccontextmanager
+        async def get(self, url, **kw):
+            self.calls.append(url)
+            yield Response()
+
+    async def go():
+        engine = SentinelEngine(platforms=[{"name": "A", "url": "https://a.test"}])
+        engine._guarded = Session()
+        with pytest.raises(BlockedAddress):
+            await engine.probe_url("https://example.com/")
+        assert Session.calls == ["https://example.com/"]
+
+    asyncio.run(go())
+
+
+def feed(detector, values):
+    return [detector.check(v)[0] for v in values]
+
+
+def test_spike_detected():
+    assert feed(LatencyDetector(), [200, 205, 198, 202, 201, 199, 900, 910])[-2:] == [None, "SPIKE"]
+
+
+def test_slow_creep_is_caught_by_cusum_only():
+    rng = random.Random(1)
+    values = [200 + rng.gauss(0, 15) for _ in range(100)] + [200 + 2 * i + rng.gauss(0, 15) for i in range(150)]
+    found = feed(LatencyDetector(), values)
+    assert "SPIKE" not in found and "SLOW_DRIFT" in found and not any(found[:100])
+
+
+def test_noise_rarely_alerts():
+    alerts = 0
+    for seed in range(20):
+        rng = random.Random(seed)
+        alerts += sum(k is not None for k in feed(LatencyDetector(), [rng.lognormvariate(5.3, 0.25) for _ in range(2880)]))
+    assert alerts / (20 * 2880) < 0.002
+
+
+def test_drift_recovers():
+    detector = LatencyDetector()
+    assert feed(detector, [200] * 60 + [400] * 40)[-1] == "SLOW_DRIFT"
+    assert feed(detector, [200] * 40)[-1] is None
+
+
+def test_hourly_baseline():
+    store, day = Store(), datetime(2026, 1, 1, 20, tzinfo=timezone.utc)
+    for d in range(4):
+        for i in range(60):
+            store.learn("A", 600 + (i % 5) * 10, day + timedelta(days=d))
+    hourly = store.expected("A", day)
+    assert 600 < hourly[0] < 640 and store.expected("A", day.replace(hour=4)) is None
+    busy = LatencyDetector()
+    assert [busy.check(v, hourly)[0] for v in [200] * 10 + [620] * 3][-1] is None  # prime time is normal
+    assert [LatencyDetector().check(v, (200, 10))[0] for v in [900]] == ["SLOW_FOR_HOUR"]
+
+
+def test_soft_outages():
+    def trained(status=200, headers=JSON, body=b'{"id":1,"url":"x","name":"y"}'):
+        d = ContentDetector()
+        for _ in range(8):
+            assert d.check(status, headers, body) is None
+        return d
+
+    html = {"Content-Type": "text/html"}
+    cases = [(trained(), (200, html, b"<html>maintenance</html>"), "CONTENT_TYPE_CHANGED"),
+             (trained(), (200, JSON, b'{"error":"x"}'), "JSON_SHAPE_CHANGED"),
+             (trained(), (200, JSON, b""), "JSON_SHAPE_CHANGED"),
+             (trained(), (404, JSON, b"{}"), "UNEXPECTED_STATUS"),
+             (trained(200, html, b"x" * 120_000), (200, html, b"x" * 3000), "CONTENT_SHRANK"),
+             (ContentDetector(), (403, {"cf-mitigated": "challenge"}, b""), "BOT_CHALLENGE")]
+    for detector, response, expected in cases:
+        assert detector.check(*response) is None  # a single odd response is not enough
+        assert detector.check(*response) == expected
+
+
+def test_lasting_change_becomes_normal():
+    d = ContentDetector(relearn_after=5)
+    for _ in range(8):
+        d.check(200, JSON, b'{"a":1}')
+    assert [bool(d.check(401, JSON, b'{"b":1}')) for _ in range(7)] == [False, True, True, True, False, False, False]
+
+
+def test_edge_headers_and_moves():
+    assert read_edge({"cf-ray": "a70-IAD"}) == {"cdn": "Cloudflare", "pop": "IAD"}
+    assert read_edge({"x-served-by": "cache-bfi-kbfi7400063-BFI, cache-iad-kiad1-IAD"}) == {"cdn": "Fastly", "pop": "IAD"}
+    assert read_edge({"x-amz-cf-pop": "IAD55-P8"})["pop"] == "IAD"
+    assert read_edge({"x-vercel-id": "iad1:iad1:sfo1::x"}) == {"cdn": "Vercel", "pop": "IAD"}
+    t = EdgeTracker()
+    assert not any(t.observe("pop", p) for p in ["IAD", "ATL"] * 15)  # flapping between known sites is normal
+    assert [t.observe("pop", "LHR") for _ in range(4)][2][1] == "LHR"
+
+
+def test_dns_verdicts():
+    ok = {"Cloudflare": ["1.1.1.1"], "Google": ["1.0.0.1"], "Quad9": ["1.1.1.1"], "Authoritative": ["1.1.1.1"]}
+    same = {k: {13335} for k in ok}
+    assert judge_dns(ok, same)["status"] == "CONSISTENT"
+    assert judge_dns(ok, {**same, "Quad9": {666}}) == {"status": "DIVERGENT", "resolver": "Quad9"}
+    assert judge_dns({**ok, "Quad9": "NXDOMAIN"}, same) == {"status": "RESOLVER_FAILURE", "resolver": "Quad9"}
+    assert judge_dns({**ok, "Google": ["10.0.0.1"]}, same) == {"status": "POISONED", "resolver": "Google"}
+    assert judge_dns({k: "TIMEOUT" for k in ok}, {})["status"] == "UNKNOWN"
+
+
+def test_bgp_needs_many_peers():
+    raised = []
+    b = BgpWatcher(lambda kind, *a, **k: raised.append(kind))
+    b.watch("192.0.2.0/24", 64500, "A")
+    for i in range(39):
+        b.handle({"peer": f"p{i}", "withdrawals": ["192.0.2.0/24"]}, 1000)
+    assert not raised
+    b.handle({"peer": "p39", "withdrawals": ["192.0.2.0/24"]}, 2000)  # the earlier ones have expired
+    assert not raised
+    for i in range(40):
+        b.handle({"peer": f"p{i}", "withdrawals": ["192.0.2.0/24"]}, 2001)
+    assert "BGP_WITHDRAWAL" in raised
+    for i in range(10):
+        b.handle({"peer": f"p{i}", "path": [1, 666], "announcements": [{"prefixes": ["192.0.2.0/24"]}]}, 2002)
+    assert "BGP_ORIGIN_CHANGED" in raised
+
+
+def test_country_needs_two_sources():
+    e = {"location": "country/NG", "location_name": "Nigeria", "start": 900, "duration": 100}
+    assert merge_ioda([{**e, "datasource": "bgp"}], 1000) == []
+    assert merge_ioda([{**e, "datasource": "bgp"}, {**e, "datasource": "ping-slash24"}], 1000)[0]["code"] == "NG"
+
+
+def test_blast_radius():
+    edges = [{"from": a, "to": b, "source": "declared"} for a, b in
+             [("AWS", "Vercel"), ("AWS", "Stripe"), ("AWS", "AWS us-east-1"), ("Vercel", "Site"), ("Fastly", "PyPI")]]
+    out = assess(edges, {"AWS us-east-1"})
+    assert out["correlations"] == [] and out["risks"][0]["at_risk"] == ["Site", "Stripe", "Vercel"]
+    assert assess(edges, set()) == {"correlations": [], "risks": []}
+
+
+def test_tls_changes():
+    raised = []
+    w = TlsWatcher(Store(), lambda kind, *a, **k: raised.append(kind))
+    w.record("h", "CA One", "h2", "TLSv1.3", time.time() + 90 * 86400)
+    assert not raised
+    w.record("h", "CA Two", "http/1.1", "TLSv1.3", time.time() + 5 * 86400)
+    assert raised == ["CERT_EXPIRING", "CERT_ISSUER_CHANGED", "HTTP2_DROPPED"]
+
+
+def test_vendor_components():
+    v = VendorStatus()
+    parts = [{"name": "API Requests", "status": "operational"}, {"name": "Actions", "status": "major_outage"}]
+    v.update("GitHub", parts, "^API Requests")
+    assert v.state["GitHub"]["state"] == "PROBLEM_ELSEWHERE" and v.state["GitHub"]["since"] is None
+    parts[0]["status"] = "partial_outage"
+    v.update("GitHub", parts, "^API Requests", now=500)
+    v.update("GitHub", parts, "^API Requests", now=900)
+    assert v.state["GitHub"]["state"] == "PROBLEM" and v.state["GitHub"]["since"] == 500
+
+
+def test_incident_lifecycle_lead_time_and_restart(tmp_path):
+    db = str(tmp_path / "s.db")
+    engine = SentinelEngine(platforms=[{"name": "A", "url": "https://a.test"}], db_path=db)
+    bad = {"name": "A", "url": "https://a.test", "status": "DOWN", "reason": "TIMEOUT", "total_ms": 1, "vendor": None}
+    assert len(engine._update_incidents([dict(bad)], "t1", False)) == 1
+    assert engine._update_incidents([{**bad, "vendor": {"since": time.time() + 300}}], "t2", False) == []
+    assert len(engine.incidents) == 1 and engine.incidents[0]["lead_minutes"] == pytest.approx(5, abs=0.1)
+    engine.store.close()
+
+    again = SentinelEngine(platforms=[{"name": "A", "url": "https://a.test"}], db_path=db)
+    assert again.incidents[0]["ended"] == "t2" and again.detection_stats()["mean_lead_minutes"] == pytest.approx(5, abs=0.1)
+    again._update_incidents([dict(bad)], "t3", False)
+    again._update_incidents([{**bad, "status": "OK"}], "t4", False)
+    assert again.incidents[0]["ended"] == "t4" and again.incidents[0]["id"] == 2

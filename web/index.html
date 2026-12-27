@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sentinel status</title>
+<meta name="description" content="Live response times and incidents for the platforms Sentinel monitors.">
+<meta name="theme-color" content="#0a0a0a">
+<link rel="icon" type="image/svg+xml" href="/icon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#0a0a0a;--raised:#111;--hover:#161616;--line:rgba(255,255,255,.1);--ink:#ededed;--dim:#a0a0a0;
+--dns:#1757ac;--conn:#338ced;--rest:#9dc8f7;--ok:#0aac23;--warn:#fbb315;--soft:#f18a59;--bad:#f0585a}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Geist,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+.wrap{max-width:1120px;margin:auto;padding-inline:max(20px,env(safe-area-inset-left))}
+a{color:inherit;text-underline-offset:3px}
+:focus-visible{outline:2px solid #6aabf1;outline-offset:2px}
+h1,h2,p{margin:0}
+h2{font-size:20px;font-weight:600;letter-spacing:-.02em}
+.dim{color:var(--dim)}
+.num{font-variant-numeric:tabular-nums}
+
+header{position:sticky;top:0;z-index:2;background:var(--bg);border-bottom:1px solid var(--line)}
+header .wrap{display:flex;align-items:center;gap:20px;height:60px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:600;letter-spacing:-.01em;text-decoration:none;white-space:nowrap;margin-right:auto}
+.brand svg{flex:none}
+header nav{display:flex;gap:4px;font-size:14px}
+header nav a{color:var(--dim);text-decoration:none;padding:10px}
+header nav a:hover,header nav [aria-current]{color:var(--ink)}
+#live{font-size:13px;color:var(--dim);text-align:right}
+
+.hero{padding-block:clamp(48px,8vw,88px) clamp(32px,5vw,52px)}
+h1{font-size:clamp(34px,6vw,60px);font-weight:600;letter-spacing:-.045em;line-height:1.05;text-wrap:balance;max-width:18ch}
+.hero p{margin-top:16px;font-size:17px;color:var(--dim);max-width:60ch}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-block:1px solid var(--line);margin:0}
+.stats div{padding:20px 20px 22px}
+.stats div+div{border-left:1px solid var(--line)}
+.stats div:first-child{padding-left:0}
+dt{font-size:13px;color:var(--dim)}
+.stats dd{margin:4px 0 0;font-size:28px;font-weight:600;letter-spacing:-.03em;line-height:1.2}
+.stats small{display:block;font-size:13px;font-weight:400;letter-spacing:0;color:var(--dim)}
+
+section{padding-top:clamp(44px,6vw,68px)}
+.head{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;margin-bottom:16px}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--dim);margin:0}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px}
+.sort{margin-left:auto;display:flex;background:var(--raised);border:1px solid var(--line);border-radius:8px;padding:3px}
+.sort button{border:0;background:none;color:var(--dim);font:inherit;font-size:13px;padding:7px 12px;border-radius:5px;cursor:pointer}
+.sort [aria-pressed=true]{background:#2a2a2a;color:var(--ink)}
+
+.list{border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.list h3{margin:0;padding:20px 18px 8px;font-size:13px;font-weight:500;color:var(--dim)}
+.item+h3{border-top:1px solid var(--line)}
+.gap{margin-bottom:16px}
+.sig{display:grid;grid-template-columns:150px minmax(0,1fr);gap:20px;padding:13px 18px}
+.dep{display:grid;grid-template-columns:minmax(120px,190px) minmax(0,1fr);gap:20px;padding:13px 18px}
+.item+.item{border-top:1px solid var(--line)}
+.row{width:100%;display:grid;grid-template-columns:minmax(120px,1.1fr) 104px minmax(100px,1.1fr) minmax(120px,1.8fr) 76px 12px;align-items:center;gap:20px;padding:13px 18px;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer;transition:background .15s}
+.row:hover,.row[aria-expanded=true]{background:var(--hover)}
+.row:focus-visible{outline-offset:-2px}
+.name{font-weight:500}
+.st{display:inline-flex;align-items:center;gap:7px;font-size:13px;color:var(--dim);white-space:nowrap}
+.st svg{flex:none}
+.spark{display:block;width:100%;height:28px;overflow:visible}
+.bar{display:flex;gap:2px;height:8px}
+.bar i{border-radius:2px;min-width:2px}
+.bar i:last-child{border-radius:2px 4px 4px 2px}
+.ms{text-align:right;font-weight:500;white-space:nowrap}
+.chev{color:var(--dim);transition:transform .15s}
+[aria-expanded=true] .chev{transform:rotate(90deg)}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:16px 24px;margin:0;padding:18px;background:var(--raised);border-top:1px solid var(--line)}
+.facts dd{margin:2px 0 0;overflow-wrap:anywhere}
+
+.note{display:flex;gap:12px;align-items:flex-start;border:1px solid rgba(251,179,21,.4);border-radius:12px;padding:14px 18px;margin-top:28px}
+.note svg{flex:none;margin-top:5px}
+.empty{padding:36px 18px;text-align:center;color:var(--dim)}
+
+form{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-top:18px}
+#url{flex:1 1 300px;height:46px;background:var(--raised);border:1px solid var(--line);border-radius:8px;color:var(--ink);font:inherit;font-size:16px;padding:0 14px}
+#url::placeholder{color:#8f8f8f}
+#go{height:46px;padding:0 22px;border:0;border-radius:8px;background:var(--ink);color:#0a0a0a;font:inherit;font-weight:500;cursor:pointer}
+#go:hover{background:#fff}#go:disabled{background:#333;color:var(--dim);cursor:default}
+label{display:flex;align-items:center;gap:9px;flex-basis:100%;font-size:14px;color:var(--dim);cursor:pointer;min-height:32px}
+input[type=checkbox]{width:17px;height:17px;accent-color:#338ced;margin:0}
+#result:not(:empty){margin-top:16px}
+#result .top{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;padding:16px 18px}
+#result .top b{font-weight:500;overflow-wrap:anywhere;margin-right:auto}
+#result .bar{margin:0 18px 18px}
+
+.inc{display:grid;grid-template-columns:150px minmax(110px,.8fr) 110px minmax(0,2fr);gap:20px;padding:14px 18px;align-items:start}
+.inc p+p{font-size:13px;color:var(--dim)}
+footer{margin-top:72px;border-top:1px solid var(--line);padding-block:24px 40px;font-size:13px;color:var(--dim)}
+footer p{max-width:85ch}
+#tip{position:fixed;z-index:9;pointer-events:none;background:#222;border:1px solid var(--line);border-radius:8px;padding:7px 10px;font-size:13px;white-space:pre-line;font-variant-numeric:tabular-nums}
+.stale main{opacity:.55}
+
+@media(max-width:760px){
+ header .wrap{gap:8px}
+ .wide{display:none}
+ .stats{grid-template-columns:1fr 1fr}
+ .stats div,.stats div:first-child{padding:16px}
+ .stats div:nth-child(odd){border-left:0;padding-left:0}
+ .stats div:nth-child(n+3){border-top:1px solid var(--line)}
+ .row{grid-template-columns:minmax(0,1fr) auto auto;gap:10px 14px;padding:14px 16px}
+ .row .spark{display:none}
+ .row .bar{grid-column:1/-1;grid-row:2}
+ .row .chev{display:none}
+ .inc{grid-template-columns:minmax(0,1fr) auto;gap:6px 16px}
+ .inc>:last-child{grid-column:1/-1}
+ .inc time{grid-column:1/-1}
+ .sort{margin-left:0}
+ .sig,.dep{grid-template-columns:minmax(0,1fr);gap:4px}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <a class="brand" href="/"><svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 2h4.5v3h2.25V2h4.5v3h2.25V2H21v8l-3.5 3.5L19.5 22H15v-3a3 3 0 0 0-6 0v3H4.5l2-8.5L3 10Z"/></svg>Sentinel</a><span id="live" class="num">Connecting</span>
+  <nav aria-label="Main"><a href="/" aria-current="page">Status</a><a href="/docs">API</a></nav>
+</div></header>
+
+<main class="wrap">
+  <div class="hero"><h1 id="title" aria-live="polite">Running the first check</h1><p id="sub">Results appear here in a few seconds.</p></div>
+  <dl class="stats" id="stats"></dl>
+  <div id="notes"></div>
+
+  <section>
+    <div class="head">
+      <h2>Platforms</h2>
+      <p class="legend"><span><i style="background:var(--dns)"></i>DNS</span><span><i style="background:var(--conn)"></i>Connect</span><span><i style="background:var(--rest)"></i>Response</span></p>
+      <div class="sort" role="group" aria-label="Sort platforms"><button type="button" data-sort="group" aria-pressed="true">Category</button><button type="button" data-sort="slow" aria-pressed="false">Slowest</button><button type="button" data-sort="name" aria-pressed="false">Name</button></div>
+    </div>
+    <div class="list" id="list"><p class="empty">Waiting for the first results</p></div>
+  </section>
+
+  <section>
+    <h2>Check any site</h2>
+    <p class="dim">Measured from the server running Sentinel, not from your device.</p>
+    <form id="form" novalidate>
+      <input id="url" type="text" inputmode="url" autocomplete="url" autocapitalize="none" spellcheck="false" placeholder="example.com" aria-label="Site address">
+      <button id="go">Check site</button>
+      <label for="world"><input id="world" type="checkbox">Also check from six continents (takes up to 20 seconds)</label>
+    </form>
+    <div id="result" aria-live="polite"></div>
+  </section>
+
+  <section>
+    <div class="head"><h2>Recent incidents</h2><span class="dim" id="ahead"></span></div>
+    <div class="list" id="incidents"><p class="empty">Loading incidents</p></div>
+  </section>
+
+  <section>
+    <h2>Early warnings</h2>
+    <p class="dim gap" id="world-now">Checking for country-wide outages.</p>
+    <div class="list" id="signals"><p class="empty">Loading warnings</p></div>
+  </section>
+
+  <section>
+    <h2>Shared infrastructure</h2>
+    <p class="dim gap">Who relies on whom, from known dependencies and what each response reveals.</p>
+    <div class="list" id="graph"><p class="empty">Loading dependencies</p></div>
+  </section>
+</main>
+<footer><div class="wrap"><p>Connect covers TCP and TLS. Response is the time until the content arrives. The trend line covers checks seen in this browser tab. Checks go to each platform’s live API or sign-in service, not its homepage.</p></div></footer>
+<div id="tip" hidden></div>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const fmt = v => v >= 10000 ? (v / 1000).toFixed(1) + ' s' : Math.round(v).toLocaleString('en-US') + ' ms';
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+const LABEL = {OK: 'Healthy', DEGRADED: 'Slow', SOFT_OUTAGE: 'Faulty', DOWN: 'Down'};
+const icon = s => ({
+  OK: '<svg width="10" height="10" aria-hidden="true"><circle cx="5" cy="5" r="4" fill="var(--ok)"/></svg>',
+  DEGRADED: '<svg width="12" height="11" aria-hidden="true"><path d="M6 0l6 11H0z" fill="var(--warn)"/></svg>',
+  SOFT_OUTAGE: '<svg width="12" height="12" aria-hidden="true"><path d="M6 0l6 6-6 6-6-6z" fill="var(--soft)"/></svg>',
+  DOWN: '<svg width="10" height="10" aria-hidden="true"><path d="M1.5 1.5l7 7m0-7l-7 7" stroke="var(--bad)" stroke-width="2.4" stroke-linecap="round"/></svg>'
+}[s] || '');
+const state = s => `<span class="st">${icon(s)}${esc(LABEL[s] || s)}</span>`;
+
+const REASON = {HEALTHY: 'No problem found', TIMEOUT: 'Timed out', DNS_LAG: 'Slow DNS lookup', TCP_TLS_LAG: 'Slow connection', BACKEND_TTFB_LAG: 'Slow response', SLOW_DRIFT: 'Getting steadily slower', SLOW_FOR_HOUR: 'Slow for this time of day', RATE_LIMITED: 'Up, but limiting our checks',
+  BOT_CHALLENGE: 'Serving a bot check instead of content', CONTENT_TYPE_CHANGED: 'Answering with the wrong kind of content', CONTENT_SHRANK: 'Answering with far less content than usual', JSON_SHAPE_CHANGED: 'Answering with incomplete data', UNEXPECTED_STATUS: 'Answering with an unusual status code', TOO_MANY_REDIRECTS: 'Redirects in a loop'};
+const reason = r => {
+  if (REASON[r]) return REASON[r];
+  let m = /^HTTP_(\d+)$/.exec(r); if (m) return `Server error (HTTP ${m[1]})`;
+  m = /^CONN_ERROR \((.+)\)$/.exec(r); if (m) return /Certificate|SSL/.test(m[1]) ? 'Certificate or TLS error' : `Could not connect (${m[1]})`;
+  return r;
+};
+const VERDICT = {GLOBAL_OUTAGE_CONFIRMED: 'Down in most regions', REGIONAL_OUTAGE: 'Failing in some regions', LOCAL_ISP_ONLY: 'Reachable from every region tested', SKIPPED_COOLDOWN: 'Checked recently, not repeated'};
+const world = g => {
+  if (!g) return '';
+  // The API reports "no failures" even when no region answered; don't present that as good news.
+  if (g.verdict === 'LOCAL_ISP_ONLY' && !g.healthy_regions?.length) return 'No regional results came back';
+  const t = VERDICT[g.verdict] || 'Regional check unavailable';
+  return g.failed_regions?.length ? `${t}: ${g.failed_regions.join(', ')}` : t;
+};
+const official = v => {
+  if (!v) return 'No status page to compare';
+  if (v.state === 'OPERATIONAL') return 'Reports no problem';
+  if (v.state === 'UNKNOWN') return 'Status page unavailable';
+  const list = v.components.slice(0, 3).map(c => `${c.name} (${c.status.replace(/_/g, ' ')})`).join(', ') + (v.components.length > 3 ? ' and more' : '');
+  return v.state === 'PROBLEM' ? `Reports a problem: ${list}` : `Reports other issues: ${list}`;
+};
+
+const parts = p => {
+  if (!p.timings) return null;
+  const t = p.timings;
+  return [['DNS', t.dns_ms, '--dns'], ['Connect', t.tcp_tls_ms, '--conn'], ['Response', t.backend_ttfb_ms + t.download_ms, '--rest']];
+};
+const bar = (p, max) => {
+  const ps = parts(p);
+  if (!ps) return '<span class="bar"></span>';
+  const tip = ps.map(([n, v]) => `${n}: ${fmt(v)}`).join('\n');
+  return `<span class="bar" data-tip="${esc(tip)}">${ps.filter(x => x[1] > 0).map(([, v, c]) => `<i style="width:${v / max * 100}%;background:var(${c})"></i>`).join('')}</span>`;
+};
+
+let snap = null, sort = 'group', open = new Set(), seenAt = 0, failed = false;
+const last = {}, changed = (key, data, draw) => { const j = JSON.stringify(data); if (last[key] !== j) { last[key] = j; draw(data); } };
+let hist = {};
+try { hist = JSON.parse(sessionStorage.getItem('sentinel-history')) || {}; } catch {}
+
+const spark = name => {
+  const h = hist[name] || [], ok = h.filter(v => v !== null);
+  if (ok.length < 2) return '<svg class="spark" aria-hidden="true"></svg>';
+  const max = Math.max(...ok), n = h.length;
+  let d = '', pen = false;
+  h.forEach((v, i) => {
+    if (v === null) { pen = false; return; }
+    d += `${pen ? 'L' : 'M'}${(i / (n - 1) * 100).toFixed(1)} ${(26 - v / max * 23).toFixed(1)}`; pen = true;
+  });
+  return `<svg class="spark" viewBox="0 0 100 28" preserveAspectRatio="none" data-spark="${esc(name)}" role="img" aria-label="Recent response times, peak ${fmt(max)}"><rect width="100" height="28" fill="transparent"/><path d="${d}" fill="none" stroke="#8f8f8f" stroke-width="1.5" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>`;
+};
+
+const fact = (k, v) => v ? `<div><dt>${k}</dt><dd>${v}</dd></div>` : '';
+const time = t => new Date(t).toLocaleString([], {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit'});
+
+function drawList() {
+  const rank = {DOWN: 0, SOFT_OUTAGE: 1, DEGRADED: 2, OK: 3};
+  // By category, platforms keep the server's order and failing ones move to the top.
+  const ps = Object.values(snap.platforms).sort((a, b) => sort === 'group' ? (a.status === 'OK') - (b.status === 'OK') : sort === 'name' ? a.name.localeCompare(b.name) : rank[a.status] - rank[b.status] || b.total_ms - a.total_ms);
+  const max = Math.max(1, ...ps.filter(p => p.timings).map(p => p.total_ms));
+  const focus = document.activeElement?.dataset?.name;
+  $('list').innerHTML = ps.map((p, i) => {
+    const on = open.has(p.name);
+    const title = x => x.status === 'OK' ? x.group : 'Needs attention';
+    const head = sort === 'group' && (!i || title(ps[i - 1]) !== title(p)) ? `<h3>${esc(title(p))}</h3>` : '';
+    return `${head}<div class="item"><button type="button" class="row" data-name="${esc(p.name)}" aria-expanded="${on}" aria-controls="facts${i}">
+      <span class="name">${esc(p.name)}</span>${state(p.status)}${spark(p.name)}${bar(p, max)}
+      <span class="ms num">${p.timings ? fmt(p.total_ms) : '–'}</span><span class="chev" aria-hidden="true">›</span></button>
+      <dl class="facts" id="facts${i}" ${on ? '' : 'hidden'}>
+      ${fact('Address', `<a href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">${esc(p.url.replace(/^https?:\/\//, ''))}</a>`)}
+      ${fact('Finding', esc(reason(p.reason)))}${fact('HTTP status', esc(p.http_status))}
+      ${fact('Usual response', p.baseline_ms ? fmt(p.baseline_ms) : p.status === 'DOWN' ? '' : 'Still learning')}
+      ${(parts(p) || []).map(([n, v]) => fact(n, fmt(v))).join('')}
+      ${fact('Answered from', esc([p.edge?.cdn, p.edge?.pop].filter(Boolean).join(', ')))}
+      ${fact('Network', p.network && `${esc(p.network.owner)} (AS${esc(p.network.asn)})`)}
+      ${fact('Certificate', p.tls && `${p.tls.expires_in_days < 0 ? 'Expired' : `Expires in ${plural(p.tls.expires_in_days, 'day')}`}, ${esc(p.tls.issuer)}`)}
+      ${fact('Protocol', p.tls && `${p.tls.protocol === 'h2' ? 'HTTP/2' : 'HTTP/1.1'}, ${esc(p.tls.tls_version)}`)}
+      ${fact('DNS resolvers', {CONSISTENT: 'All agree', DIVERGENT: 'One disagrees', POISONED: 'One returns a private address', RESOLVER_FAILURE: 'One can’t resolve it', UNKNOWN: 'Couldn’t compare'}[p.dns])}
+      ${fact('Official status', esc(official(p.vendor)))}${fact('Other regions', esc(world(p.global_verify)))}</dl></div>`;
+  }).join('');
+  if (focus) [...document.querySelectorAll('.row')].find(r => r.dataset.name === focus)?.focus({preventScroll: true});
+}
+
+function drawTop() {
+  const ps = Object.values(snap.platforms), s = snap.summary;
+  const down = ps.filter(p => p.status === 'DOWN'), soft = ps.filter(p => p.status === 'SOFT_OUTAGE'), slow = ps.filter(p => p.status === 'DEGRADED');
+  const names = l => new Intl.ListFormat('en').format(l.map(p => p.name));
+  let t, d;
+  if (snap.local_network_degraded) {
+    t = 'Sentinel’s own connection may be down';
+    d = `${s.anomalies} of ${s.total} platforms failed at once, which usually points to the monitor’s network and not the platforms.`;
+  } else if (down.length) {
+    t = down.length < 3 ? `${names(down)} ${down.length > 1 ? 'are' : 'is'} down` : `${down.length} platforms are down`;
+    d = [down.length > 2 && `Affected: ${names(down)}.`, soft.length && `Answering but faulty: ${names(soft)}.`, slow.length && `Slower than usual: ${names(slow)}.`].filter(Boolean).join(' ') || 'Everything else is responding normally.';
+  } else if (soft.length) {
+    t = soft.length < 3 ? `${names(soft)} ${soft.length > 1 ? 'are' : 'is'} faulty` : `${soft.length} platforms are faulty`;
+    d = 'Responses still arrive, but they don’t look the way they normally do.' + (slow.length ? ` Slower than usual: ${names(slow)}.` : '');
+  } else if (slow.length) {
+    t = slow.length < 3 ? `${names(slow)} ${slow.length > 1 ? 'are' : 'is'} slow` : `${slow.length} platforms are slow`;
+    d = 'Every platform is reachable, but some are well above their usual response time.';
+  } else { t = `All ${s.total} platforms are up`; d = 'Every platform is responding normally.'; }
+  if ($('title').textContent !== t) $('title').textContent = t;
+  $('sub').textContent = d;
+
+  const up = ps.filter(p => p.timings && p.status !== 'DOWN').sort((a, b) => a.total_ms - b.total_ms), n = up.length;
+  const mid = n ? (up[(n - 1) >> 1].total_ms + up[n >> 1].total_ms) / 2 : null;
+  const stat = (k, v, x = '') => `<div><dt>${k}</dt><dd>${v}<small>${esc(x) || '&nbsp;'}</small></dd></div>`;
+  $('stats').innerHTML = stat('Healthy', `${s.healthy} of ${s.total}`) + stat('Median response', n ? fmt(mid) : '–')
+    + stat('Fastest', n ? fmt(up[0].total_ms) : '–', up[0]?.name) + stat('Slowest', n ? fmt(up[n - 1].total_ms) : '–', up[n - 1]?.name);
+  $('notes').innerHTML = (snap.correlations || []).map(c => `<div class="note">${icon('DEGRADED')}<p>${esc(new Intl.ListFormat('en').format(c.affected))} share ${esc(c.provider)} infrastructure, so these problems may have one cause.</p></div>`).join('')
+    + (snap.risks || []).map(r => `<div class="note">${icon('SOFT_OUTAGE')}<p>${r.because === 'PROVIDER_FAILING' ? `${esc(r.provider)} is failing.` : `Several platforms on ${esc(r.provider)} are failing.`} ${r.at_risk.length > 1 ? 'These depend on it and' : 'This depends on it and'} may be next: ${esc(new Intl.ListFormat('en').format(r.at_risk))}.</p></div>`).join('');
+}
+
+function drawIncidents(list) {
+  $('incidents').innerHTML = list.length ? list.map(i => `<div class="item inc">
+    <time class="dim num" datetime="${esc(i.timestamp)}">${esc(time(i.timestamp))}</time><span class="name">${esc(i.name)}</span>${state(i.status)}
+    <div><p>${esc(reason(i.reason))}</p><p>${esc([i.ended ? `Lasted ${lasted(i)}` : 'Ongoing', lead(i), world(i.global_verify)].filter(Boolean).join('. '))}</p></div></div>`).join('')
+    : '<p class="empty">No incidents recorded yet</p>';
+}
+
+const span = m => m < 1 ? 'under a minute' : m < 90 ? plural(Math.round(m), 'minute') : m < 2880 ? plural(Math.round(m / 60), 'hour') : plural(Math.round(m / 1440), 'day');
+const lasted = i => span((new Date(i.ended) - new Date(i.timestamp)) / 60000);
+const lead = i => i.lead_minutes === null ? 'Not on the official status page' : i.lead_minutes > 0 ? `Found ${span(i.lead_minutes)} before the official status page` : 'Already on the official status page';
+
+function drawSignals(list) {
+  $('signals').innerHTML = list.length ? list.map(s => `<div class="item sig"><time class="dim num" datetime="${esc(s.timestamp)}">${esc(time(s.timestamp))}</time><p>${esc(s.message)}</p></div>`).join('')
+    : '<p class="empty">No unusual routing, DNS or certificate changes seen</p>';
+}
+function drawGraph(edges) {
+  const by = {};
+  for (const e of edges) (by[e.from] ||= []).push(e.to);
+  const rows = Object.entries(by).sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]));
+  $('graph').innerHTML = rows.map(([p, l]) => `<div class="item dep"><span class="name">${esc(p)}</span><p class="dim">${esc(l.sort().join(', '))}</p></div>`).join('');
+}
+function drawInternet(d) {
+  const c = d.countries.map(x => x.name), r = d.reported.flatMap(x => x.locations);
+  const all = [...new Set([...c, ...r])];
+  $('world-now').textContent = (all.length ? `Possible country-wide disruption: ${new Intl.ListFormat('en').format(all)}.` : d.checked ? 'No country-wide outages detected.' : 'Checking for country-wide outages.')
+    + (d.bgp.connected ? ` Watching ${plural(d.bgp.routes_watched, 'internet route')} live.` : ' The live routing feed is reconnecting.');
+}
+
+async function get(path, opts) {
+  const r = await fetch(path, {cache: 'no-store', signal: AbortSignal.timeout(60000), ...opts});
+  if (!r.ok) throw Object.assign(new Error(r.status), {status: r.status});
+  return r.json();
+}
+
+async function poll() {
+  try {
+    const next = await get('/status');
+    failed = false;
+    if (next.timestamp && next.timestamp !== snap?.timestamp) {
+      snap = next; seenAt = Date.now();
+      for (const p of Object.values(snap.platforms)) hist[p.name] = [...(hist[p.name] || []), p.status === 'DOWN' ? null : p.total_ms].slice(-60);
+      try { sessionStorage.setItem('sentinel-history', JSON.stringify(hist)); } catch {}
+      drawTop(); drawList();
+    }
+    const inc = await get('/incidents?limit=25');
+    changed('incidents', inc, d => {
+      drawIncidents(d.incidents);
+      const s = d.detection;
+      $('ahead').textContent = s.mean_lead_minutes === null ? '' : s.mean_lead_minutes > 0 ? `On average ${span(s.mean_lead_minutes)} ahead of official status pages` : 'Official status pages have been first on average';
+    });
+    const [sig, graph, net] = await Promise.all([get('/signals?limit=20'), get('/graph'), get('/internet')]);
+    changed('signals', sig.signals, drawSignals); changed('graph', graph.edges, drawGraph); changed('net', net, drawInternet);
+  } catch { failed = true; }
+  tick();
+  setTimeout(poll, document.hidden ? 30000 : 5000);
+}
+
+function tick() {
+  const age = Math.round((Date.now() - seenAt) / 1000), late = snap && age > Math.max(60, 3 * snap.interval_sec);
+  document.body.classList.toggle('stale', !!snap && (failed || late));
+  $('live').innerHTML = failed ? 'Can’t reach the server, retrying' : !snap ? 'Connecting' : late ? `No new results for ${age} s` : age < 2 ? '<span class="wide">Updated </span>just now' : `<span class="wide">Updated </span>${age} s ago`;
+}
+setInterval(tick, 1000);
+
+$('list').addEventListener('click', e => {
+  const r = e.target.closest('.row'); if (!r) return;
+  const n = r.dataset.name; open.has(n) ? open.delete(n) : open.add(n);
+  r.setAttribute('aria-expanded', open.has(n)); r.nextElementSibling.hidden = !open.has(n);
+});
+document.querySelector('.sort').addEventListener('click', e => {
+  if (!e.target.dataset.sort) return;
+  sort = e.target.dataset.sort;
+  for (const b of e.currentTarget.children) b.setAttribute('aria-pressed', b === e.target);
+  if (snap) drawList();
+});
+
+$('form').addEventListener('submit', async e => {
+  e.preventDefault();
+  let url = $('url').value.trim();
+  if (!url) { $('url').focus(); return; }
+  if (!/^[a-z][a-z\d+.-]*:\/\//i.test(url)) url = 'https://' + url;
+  $('go').disabled = true; $('go').textContent = 'Checking'; $('result').innerHTML = '';
+  const fail = m => { $('result').innerHTML = `<div class="list"><p class="empty">${m}</p></div>`; };
+  try {
+    const p = await get('/probe', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({url, global_verify: $('world').checked})});
+    $('result').innerHTML = `<div class="list"><div class="top"><b>${esc(p.url)}</b>${state(p.status)}<span class="ms num">${p.timings ? fmt(p.total_ms) : ''}</span></div>
+      ${p.timings ? bar(p, p.total_ms) : ''}<dl class="facts">${fact('Finding', esc(reason(p.reason)))}${fact('HTTP status', esc(p.http_status))}
+      ${(parts(p) || []).map(([n, v]) => fact(n, fmt(v))).join('')}${fact('Other regions', esc(world(p.global_verify)))}</dl></div>`;
+  } catch (x) {
+    fail(x.status === 400 ? 'That address is on a private network. Only public sites can be checked.' : x.status === 422 ? 'That address isn’t valid. Enter one like example.com.' : x.status ? 'The server couldn’t run this check. Try again in a moment.' : 'The check didn’t finish. Make sure the server is running, then try again.');
+  }
+  $('go').disabled = false; $('go').textContent = 'Check site';
+});
+
+document.addEventListener('pointermove', e => {
+  const b = e.target.closest?.('[data-tip]'), s = e.target.closest?.('[data-spark]'), tip = $('tip');
+  let text = b?.dataset.tip;
+  if (s) {
+    const r = s.getBoundingClientRect(), h = hist[s.dataset.spark];
+    const i = Math.max(0, Math.min(h.length - 1, Math.round((e.clientX - r.left) / r.width * (h.length - 1))));
+    text = `${h[i] === null ? 'Down' : fmt(h[i])}\n${i === h.length - 1 ? 'Latest check' : plural(h.length - 1 - i, 'check') + ' ago'}`;
+  }
+  tip.hidden = !text; if (!text) return;
+  tip.textContent = text;
+  tip.style.left = Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 8) + 'px';
+  tip.style.top = Math.min(e.clientY + 16, innerHeight - tip.offsetHeight - 8) + 'px';
+});
+poll();
+}
+</script>
+</body>
+</html>
