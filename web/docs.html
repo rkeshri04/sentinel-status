@@ -101,7 +101,7 @@ footer{border-top:1px solid var(--line);padding-block:24px 40px;font-size:14px;c
 {
 const T = '2026-01-15T09:30:00Z';
 const github = {name: 'GitHub', group: 'Developer platforms', url: 'https://api.github.com/rate_limit', status: 'OK', reason: 'HEALTHY', total_ms: 87.2, baseline_ms: 84.1, network: {ip: '140.82.114.5', asn: 36459, org: 'GITHUB', prefix: '140.82.114.0/24', owner: 'GitHub'}, tls: {expires_in_days: 88, issuer: 'Let’s Encrypt', protocol: 'h2', tls_version: 'TLSv1.3'}, vendor: {state: 'OPERATIONAL', components: [], since: null}, dns: 'CONSISTENT', http_status: 200, timings: {dns_ms: 12.9, tcp_tls_ms: 41.6, backend_ttfb_ms: 32.5, download_ms: 0.2}, edge: {cdn: null, pop: null}};
-const openai = {id: 12, timestamp: T, name: 'OpenAI', url: 'https://api.openai.com/v1/models', status: 'DOWN', reason: 'TIMEOUT', total_ms: 5000, ended: '2026-01-15T09:52:00Z', checks: 44, vendor_acknowledged: '2026-01-15T09:38:00Z', lead_minutes: 8, last_seen: '2026-01-15T09:51:30Z', global_verify: {verdict: 'REGIONAL_OUTAGE', failed_regions: ['AS/JP'], healthy_regions: [{region: 'EU/DE', total_ms: 51}]}};
+const openai = {id: 12, timestamp: T, name: 'OpenAI', url: 'https://api.openai.com/v1/models', status: 'DOWN', reason: 'TIMEOUT', total_ms: 5000, ended: '2026-01-15T09:52:00Z', checks: 44, vendor_acknowledged: '2026-01-15T09:38:00Z', lead_minutes: 8, flaps: 0, recovering: false, last_seen: '2026-01-15T09:51:30Z', global_verify: {verdict: 'REGIONAL_OUTAGE', failed_regions: ['AS/JP'], healthy_regions: [{region: 'EU/DE', total_ms: 51}]}};
 const RESULT = [
   ['status', 'string', 'OK, DEGRADED when slower than usual, SOFT_OUTAGE when it answers but the response looks wrong, or DOWN on a timeout, connection error or HTTP 5xx.'],
   ['total_ms', 'number', 'Total time for the check. Equals the timeout when a check times out, and 0 when the connection fails.'],
@@ -122,8 +122,18 @@ const ENDS = [
   {id: 'incidents', name: 'Incidents', method: 'GET', path: '/incidents', about: 'Returns recent problems, newest first. One outage is one entry, however long it lasts. The last 100 survive a restart. Nothing new is recorded while local_network_degraded is true.',
    params: [['limit', 'query, optional', 'How many to return, from 1 to 100. The default is 25.']],
    inputs: [{key: 'limit', label: 'Limit', value: '25', type: 'number', min: 1, max: 100}],
-   fields: [['count', 'number', 'How many incidents this response contains.'], ['timestamp, ended', 'string', 'When the incident started and ended. ended is null while it’s ongoing.'], ['vendor_acknowledged', 'string or null', 'When the vendor’s status page first showed the problem.'], ['lead_minutes', 'number or null', 'How much earlier this server found it. Negative when the vendor was first.'], ['checks', 'number', 'How many checks in a row failed.']],
+   fields: [['count', 'number', 'How many incidents this response contains.'], ['timestamp, ended', 'string', 'When the incident started and ended. ended is null while it’s ongoing.'], ['vendor_acknowledged', 'string or null', 'When the vendor’s status page first showed the problem.'], ['lead_minutes', 'number or null', 'How much earlier this server found it. Negative when the vendor was first.'], ['checks', 'number', 'How many checks failed.'], ['recovering', 'boolean', 'True while the platform answers again but hasn’t been healthy for long enough to close the incident. That takes 3 checks in a row, and up to 20 for one that keeps failing.'], ['flaps', 'number', 'How many times it failed again while recovering.']],
    example: {count: 1, detection: {incidents: 1, acknowledged_by_vendor: 1, mean_lead_minutes: 8}, incidents: [openai]}},
+  {id: 'history', name: 'Uptime', method: 'GET', path: '/history', about: 'Returns uptime and average response time for every platform, in total and for each UTC day. Kept for 400 days. Nothing is counted while local_network_degraded is true.',
+   params: [['days', 'query, optional', 'How many days to cover, including today, from 1 to 365. The default is 30.']],
+   inputs: [{key: 'days', label: 'Days', value: '30', type: 'number', min: 1, max: 365}],
+   fields: [['uptime_percent', 'number', 'Share of checks that weren’t DOWN or SOFT_OUTAGE, rounded down. 100 means none failed.'], ['checks, failed, slow', 'number', 'How many checks ran, how many failed, and how many were DEGRADED.'], ['avg_ms', 'number or null', 'Average response time of the checks that got an answer.'], ['daily', 'array', 'The same numbers per day. Days without checks are left out.']],
+   example: {days: 30, platforms: {GitHub: {uptime_percent: 99.965, checks: 2880, failed: 1, slow: 4, avg_ms: 88.1, daily: [{date: '2026-01-15', uptime_percent: 99.965, checks: 2880, failed: 1, slow: 4, avg_ms: 88.1}]}}}},
+  {id: 'checks', name: 'Past checks', method: 'GET', path: '/history/{platform_name}', about: 'Returns every stored check of one platform, oldest first. Single checks are kept for 7 days. Names aren’t case-sensitive. An unknown name returns 404.',
+   params: [['platform_name', 'path, required', 'A monitored platform, such as GitHub.'], ['hours', 'query, optional', 'How far back to look, from 1 to 168. The default is 24.']],
+   inputs: [{key: 'platform_name', label: 'Platform', value: 'GitHub', options: ['GitHub']}, {key: 'hours', label: 'Hours', value: '1', type: 'number', min: 1, max: 168}],
+   fields: [['uptime_percent', 'number or null', 'Share of these checks that didn’t fail. Null when there are none.'], ['checks', 'array', 'Each check with its timestamp, status, reason and total_ms. total_ms is null when no answer arrived.']],
+   example: {name: 'GitHub', hours: 1, uptime_percent: 100, checks: [{timestamp: T, status: 'OK', reason: 'HEALTHY', total_ms: 87.2}]}},
   {id: 'signals', name: 'Early warnings', method: 'GET', path: '/signals', about: 'Returns changes that often come before an outage, newest first. They’re kept in memory, so a restart clears them.',
    params: [['limit', 'query, optional', 'How many to return, from 1 to 200. The default is 50.']],
    inputs: [{key: 'limit', label: 'Limit', value: '50', type: 'number', min: 1, max: 200}],
@@ -155,8 +165,8 @@ let lang = 'curl';
 function request(e) {
   const v = {}; let path = e.path;
   for (const i of e.inputs || []) { const el = $(`${e.id}-${i.key}`); v[i.key] = i.type === 'checkbox' ? el.checked : el.value.trim(); }
-  if (e.id === 'platform') path = '/status/' + encodeURIComponent(v.platform_name);
-  if (v.limit) path += '?limit=' + encodeURIComponent(v.limit);
+  if (v.platform_name) path = path.replace('{platform_name}', encodeURIComponent(v.platform_name));
+  for (const k of ['limit', 'days', 'hours']) if (v[k]) path += `?${k}=` + encodeURIComponent(v[k]);
   return {url: location.origin + path, body: e.method === 'POST' ? v : null};
 }
 function code(e) {
@@ -223,9 +233,10 @@ each((e, s) => {
 draw();
 
 fetch('/status').then(r => r.json()).then(d => {
-  const names = Object.keys(d.platforms || {}).sort(), sel = $('platform-platform_name'), was = sel.value;
+  const names = Object.keys(d.platforms || {}).sort();
   if (!names.length) return;
-  sel.replaceChildren(...names.map(n => new Option(n, n, false, n === was))); draw();
+  for (const sel of document.querySelectorAll('select')) { const was = sel.value; sel.replaceChildren(...names.map(n => new Option(n, n, false, n === was))); }
+  draw();
 }).catch(() => {});
 
 const mark = () => {

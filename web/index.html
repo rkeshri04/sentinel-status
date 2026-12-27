@@ -74,6 +74,11 @@ section{padding-top:clamp(44px,6vw,68px)}
 [aria-expanded=true] .chev{transform:rotate(90deg)}
 .facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:16px 24px;margin:0;padding:18px;background:var(--raised);border-top:1px solid var(--line)}
 .facts dd{margin:2px 0 0;overflow-wrap:anywhere}
+.facts .full{grid-column:1/-1}
+.days{display:flex;align-items:flex-end;gap:2px;height:24px;margin-top:6px;max-width:420px}
+.days i{flex:1;height:100%;border-radius:2px;background:var(--ok)}
+.days .bad{height:55%;background:var(--bad)}
+.days .none{height:3px;background:#444}
 
 .note{display:flex;gap:12px;align-items:flex-start;border:1px solid rgba(251,179,21,.4);border-radius:12px;padding:14px 18px;margin-top:28px}
 .note svg{flex:none;margin-top:5px}
@@ -237,6 +242,21 @@ const spark = name => {
   return `<svg class="spark" viewBox="0 0 100 28" preserveAspectRatio="none" data-spark="${esc(name)}" role="img" aria-label="Recent response times, peak ${fmt(max)}"><rect width="100" height="28" fill="transparent"/><path d="${d}" fill="none" stroke="#8f8f8f" stroke-width="1.5" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>`;
 };
 
+const pct = v => `${Math.floor(v * 100) / 100}%`; // never round up to 100
+const DAYS = 30;
+let past = {}, pastAt = 0;
+const strip = name => {
+  const h = past[name];
+  if (!h) return '';
+  const by = Object.fromEntries(h.daily.map(d => [d.date, d])), today = Date.now();
+  const cells = Array.from({length: DAYS}, (_, i) => {
+    const date = new Date(today - (DAYS - 1 - i) * 864e5).toISOString().slice(0, 10), d = by[date];
+    return `<i class="${!d ? 'none' : d.failed ? 'bad' : ''}" data-tip="${esc(`${date}\n${d ? `${pct(d.uptime_percent)} up, ${plural(d.failed, 'failed check')}` : 'Not monitored'}`)}"></i>`;
+  }).join('');
+  const bad = h.daily.filter(d => d.failed).length;
+  return `<div class="full"><dt>Uptime, last ${DAYS} days</dt><dd>${pct(h.uptime_percent)}<span class="days" role="img" aria-label="${esc(`${plural(h.daily.length, 'day')} monitored, ${bad} with failed checks`)}">${cells}</span></dd></div>`;
+};
+
 const fact = (k, v) => v ? `<div><dt>${k}</dt><dd>${v}</dd></div>` : '';
 const time = t => new Date(t).toLocaleString([], {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit'});
 
@@ -263,7 +283,7 @@ function drawList() {
       ${fact('Certificate', p.tls && `${p.tls.expires_in_days < 0 ? 'Expired' : `Expires in ${plural(p.tls.expires_in_days, 'day')}`}, ${esc(p.tls.issuer)}`)}
       ${fact('Protocol', p.tls && `${p.tls.protocol === 'h2' ? 'HTTP/2' : 'HTTP/1.1'}, ${esc(p.tls.tls_version)}`)}
       ${fact('DNS resolvers', {CONSISTENT: 'All agree', DIVERGENT: 'One disagrees', POISONED: 'One returns a private address', RESOLVER_FAILURE: 'One can’t resolve it', UNKNOWN: 'Couldn’t compare'}[p.dns])}
-      ${fact('Official status', esc(official(p.vendor)))}${fact('Other regions', esc(world(p.global_verify)))}</dl></div>`;
+      ${fact('Official status', esc(official(p.vendor)))}${fact('Other regions', esc(world(p.global_verify)))}${strip(p.name)}</dl></div>`;
   }).join('');
   if (focus) [...document.querySelectorAll('.row')].find(r => r.dataset.name === focus)?.focus({preventScroll: true});
 }
@@ -301,7 +321,7 @@ function drawTop() {
 function drawIncidents(list) {
   $('incidents').innerHTML = list.length ? list.map(i => `<div class="item inc">
     <time class="dim num" datetime="${esc(i.timestamp)}">${esc(time(i.timestamp))}</time><span class="name">${esc(i.name)}</span>${state(i.status)}
-    <div><p>${esc(reason(i.reason))}</p><p>${esc([i.ended ? `Lasted ${lasted(i)}` : 'Ongoing', lead(i), world(i.global_verify)].filter(Boolean).join('. '))}</p></div></div>`).join('')
+    <div><p>${esc(reason(i.reason))}</p><p>${esc([i.ended ? `Lasted ${lasted(i)}` : i.recovering ? 'Recovering' : 'Ongoing', i.flaps && `Failed again ${i.flaps === 1 ? 'once' : `${i.flaps} times`} after recovering`, lead(i), world(i.global_verify)].filter(Boolean).join('. '))}</p></div></div>`).join('')
     : '<p class="empty">No incidents recorded yet</p>';
 }
 
@@ -341,6 +361,10 @@ async function poll() {
       for (const p of Object.values(snap.platforms)) hist[p.name] = [...(hist[p.name] || []), p.status === 'DOWN' ? null : p.total_ms].slice(-60);
       try { sessionStorage.setItem('sentinel-history', JSON.stringify(hist)); } catch {}
       drawTop(); drawList();
+    }
+    if (snap && Date.now() - pastAt > 300000) {
+      past = (await get(`/history?days=${DAYS}`)).platforms; pastAt = Date.now();
+      drawList();
     }
     const inc = await get('/incidents?limit=25');
     changed('incidents', inc, d => {

@@ -96,6 +96,21 @@ async def get_incidents(limit: int = Query(default=25, ge=1, le=100)):
     return {"count": len(found), "detection": engine.detection_stats(), "incidents": found}
 
 
+@app.get("/history")
+async def get_history(days: int = Query(default=30, ge=1, le=365)):
+    """Return uptime and average response time per platform, in total and per UTC day."""
+    return {"days": days, "platforms": engine.uptime_history(days)}
+
+
+@app.get("/history/{platform_name}")
+async def get_platform_history(platform_name: str, hours: int = Query(default=24, ge=1, le=168)):
+    """Return every stored check of one platform (case-insensitive), oldest first."""
+    for name in engine.hosts:
+        if name.lower() == platform_name.lower():
+            return engine.check_history(name, hours)
+    raise HTTPException(status_code=404, detail=f"Platform '{platform_name}' not found")
+
+
 @app.get("/signals")
 async def get_signals(limit: int = Query(default=50, ge=1, le=200)):
     """Return early warnings: routing, DNS, certificate and CDN changes that aren't outages yet."""

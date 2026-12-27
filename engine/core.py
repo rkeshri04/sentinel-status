@@ -14,7 +14,7 @@ from .detectors import ContentDetector, EdgeTracker, LatencyDetector
 from .graph import assess, build_edges
 from .internet import BgpWatcher, InternetHealth
 from .netguard import GuardedResolver, RecordingResolver, check_url
-from .storage import Store
+from .storage import FAILING, Store, uptime
 from .tls import TlsWatcher, ssl_context
 from .topology import AsnLookup, DnsWatcher, read_edge
 from .tracing import create_trace_config
@@ -23,7 +23,7 @@ from .verifier import GlobalVerifierPlugin
 
 BODY_LIMIT = 64 * 1024
 PROBE_SPACING = 0.075  # seconds between probe starts; a burst drops packets and inflates every timing
-FAILING = ("DOWN", "SOFT_OUTAGE")
+RECOVER_AFTER, RECOVER_LIMIT = 3, 20  # healthy checks in a row that close an incident; doubles with every relapse
 SEVERITY = {"OK": 0, "DEGRADED": 1, "SOFT_OUTAGE": 2, "DOWN": 3}
 
 
@@ -77,8 +77,10 @@ class SentinelEngine:
         self._open: Dict[str, dict] = {}
         self._next_id = max((i["id"] for i in self.incidents), default=0) + 1
         for old in self.incidents:  # a restart ends anything left open
+            old.setdefault("flaps", 0)  # saved before relapses were counted
+            old.setdefault("recovering", False)
             if old["ended"] is None:
-                old["ended"] = old["last_seen"]
+                old.update(ended=old["last_seen"], recovering=False)
                 self.store.save_incident(old)
 
         self._stop_event = asyncio.Event()
@@ -229,19 +231,21 @@ class SentinelEngine:
             incident = self._open.get(r["name"])
             if r["status"] == "OK":
                 if incident:
-                    incident["ended"] = ts
-                    self.store.save_incident(self._open.pop(r["name"]))
+                    self._recover(incident, ts)
                 continue
             if muted:
                 continue
             if not incident:
                 incident = {"id": self._next_id, "timestamp": ts, "name": r["name"], "url": r["url"], "status": r["status"],
                             "reason": r["reason"], "total_ms": r["total_ms"], "ended": None, "checks": 0,
+                            "flaps": 0, "recovering": False,
                             "vendor_acknowledged": None, "lead_minutes": None, "global_verify": None, "_started": now}
                 self._next_id += 1
                 self._open[r["name"]] = incident
                 self.incidents.appendleft(incident)
                 opened.append((r, incident))
+            if incident["recovering"]:
+                incident.update(recovering=False, flaps=incident["flaps"] + 1)
             incident["checks"] += 1
             incident["last_seen"] = ts
             if SEVERITY[r["status"]] > SEVERITY[incident["status"]]:
@@ -255,6 +259,16 @@ class SentinelEngine:
             self.store.save_incident(incident)
         return opened
 
+    def _recover(self, incident: dict, ts: str) -> None:
+        """Close an incident once it stays healthy. An unstable service has to stay healthy for longer."""
+        if not incident["recovering"]:
+            incident.update(recovering=True, _healthy_since=ts, _healthy=0)
+        incident["_healthy"] += 1
+        if incident["_healthy"] >= min(RECOVER_AFTER * 2 ** incident["flaps"], RECOVER_LIMIT):
+            incident.update(ended=incident["_healthy_since"], recovering=False)
+            del self._open[incident["name"]]
+        self.store.save_incident(incident)
+
     async def _verify_incident(self, result: dict, incident: dict) -> None:
         verdict = await self.verifier.verify(self._session, result["name"], result["url"])
         if verdict["verdict"] != "SKIPPED_COOLDOWN":
@@ -266,6 +280,17 @@ class SentinelEngine:
         leads = [i["lead_minutes"] for i in self.incidents if i["lead_minutes"] is not None]
         return {"incidents": len(self.incidents), "acknowledged_by_vendor": len(leads),
                 "mean_lead_minutes": round(sum(leads) / len(leads), 1) if leads else None}
+
+    def uptime_history(self, days: int) -> Dict[str, Any]:
+        """Uptime per monitored platform. Platforms that are no longer monitored are left out."""
+        found = self.store.daily(days)
+        return {name: found[name] for name in self.hosts if name in found}
+
+    def check_history(self, name: str, hours: int) -> Dict[str, Any]:
+        """Every stored check of one platform."""
+        rows = self.store.recent(name, hours)
+        return {"name": name, "hours": hours, "uptime_percent": uptime(len(rows), sum(status in FAILING for _, status, _, _ in rows)),
+                "checks": [{"timestamp": utc_timestamp(ts), "status": status, "reason": reason, "total_ms": ms} for ts, status, reason, ms in rows]}
 
     # ---- main loop -----------------------------------------------------
 
@@ -284,6 +309,8 @@ class SentinelEngine:
         for result, incident in self._update_incidents(results, ts, local_outage):
             if self.verifier:
                 self._spawn(self._verify_incident(result, incident))
+        if not local_outage:  # our own lost connection must not count against anyone's uptime
+            self.store.record(results)
         self.store.flush()
 
         self.latest_snapshot = {

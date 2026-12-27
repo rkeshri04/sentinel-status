@@ -12,7 +12,7 @@ from engine.detectors import ContentDetector, EdgeTracker, LatencyDetector
 from engine.graph import assess
 from engine.internet import BgpWatcher, merge_ioda
 from engine.netguard import GuardedResolver, check_url, is_public
-from engine.storage import Store
+from engine.storage import Store, uptime
 from engine.tls import TlsWatcher
 from engine.topology import judge_dns, read_edge
 from engine.vendor_status import VendorStatus
@@ -218,5 +218,65 @@ def test_incident_lifecycle_lead_time_and_restart(tmp_path):
     again = SentinelEngine(platforms=[{"name": "A", "url": "https://a.test"}], db_path=db)
     assert again.incidents[0]["ended"] == "t2" and again.detection_stats()["mean_lead_minutes"] == pytest.approx(5, abs=0.1)
     again._update_incidents([dict(bad)], "t3", False)
-    again._update_incidents([{**bad, "status": "OK"}], "t4", False)
-    assert again.incidents[0]["ended"] == "t4" and again.incidents[0]["id"] == 2
+    for ts in ("t4", "t5"):
+        again._update_incidents([{**bad, "status": "OK"}], ts, False)
+        assert again.incidents[0]["ended"] is None and again.incidents[0]["recovering"]
+    again._update_incidents([{**bad, "status": "OK"}], "t6", False)
+    assert again.incidents[0]["ended"] == "t4" and again.incidents[0]["id"] == 2  # it ended when it recovered, not when we were sure
+
+
+def test_flapping_is_one_incident_that_takes_longer_to_close():
+    engine = SentinelEngine(platforms=[{"name": "A", "url": "https://a.test"}])
+    ok = {"name": "A", "url": "https://a.test", "status": "OK", "reason": "HEALTHY", "total_ms": 1}
+    bad = {**ok, "status": "DOWN", "reason": "TIMEOUT"}
+
+    def feed(result, times):
+        for _ in range(times):
+            engine._update_incidents([dict(result)], "t", False)
+
+    for _ in range(2):
+        feed(bad, 1)
+        feed(ok, 2)
+    feed(bad, 1)
+    assert len(engine.incidents) == 1 and engine.incidents[0]["flaps"] == 2 and engine.incidents[0]["checks"] == 3
+    feed(ok, 11)
+    assert engine.incidents[0]["ended"] is None
+    feed(ok, 1)
+    assert engine.incidents[0]["ended"] and not engine._open
+
+
+def test_history_totals_and_retention():
+    store, now = Store(), 1_800_000_000 // 86400 * 86400 + 3600
+    ok = {"name": "A", "status": "OK", "reason": "HEALTHY", "total_ms": 100, "timings": {}}
+    down = {"name": "A", "status": "DOWN", "reason": "TIMEOUT", "total_ms": 5000}
+    store.record([ok], now - 8 * 86400)
+    for i in range(3):
+        store.record([{**ok, "total_ms": 200 + i * 100}], now + i * 30)
+    store.record([down], now + 90)
+
+    found = store.daily(30, now)["A"]
+    assert (found["checks"], found["failed"], found["uptime_percent"], found["avg_ms"]) == (5, 1, 80.0, 250.0)  # timeouts don't skew the average
+    assert [d["checks"] for d in found["daily"]] == [1, 4]
+    assert store.daily(1, now)["A"]["uptime_percent"] == 75.0
+    assert len(store.recent("A", 9999, now)) == 4  # single checks are dropped after a week, totals are kept
+    assert store.recent("A", 1, now + 90)[-1] == (now + 90, "DOWN", "TIMEOUT", None)
+
+
+def test_uptime_never_rounds_up_to_100():
+    assert uptime(1_000_000, 1) == 99.999 and uptime(10, 0) == 100 and uptime(0, 0) is None
+
+
+def test_lost_connection_is_not_recorded():
+    async def go(failing):
+        engine = SentinelEngine(platforms=[{"name": n, "url": f"https://{n}.test"} for n in "abcd"], global_verify=False, watchers=False)
+
+        async def probe(p, delay=0.0):
+            status = "DOWN" if p["name"] in failing else "OK"
+            return {"name": p["name"], "url": p["url"], "status": status, "reason": "TIMEOUT", "total_ms": 1}
+
+        engine._probe_platform = probe
+        await engine.run_cycle()
+        return engine.uptime_history(1)
+
+    assert asyncio.run(go("abcd")) == {}
+    assert asyncio.run(go("a"))["a"]["uptime_percent"] == 0

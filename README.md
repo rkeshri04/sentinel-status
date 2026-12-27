@@ -48,6 +48,7 @@ Open <http://localhost:8000>. The first results appear within a few seconds.
 - **Catches "200 OK, but broken".** Flags bot walls, shrunken pages, missing JSON fields and unusual status codes.
 - **Notices slow creep.** Combines spike detection, drift detection and hour-of-day baselines.
 - **Compares with the vendor.** Reads official status pages by component and records who noticed first.
+- **Keeps history.** Stores uptime and response times for over a year, and treats an unstable service as one incident.
 - **Predicts the blast radius.** Works out which services share a CDN or cloud, and lists who is at risk when one fails.
 - **Warns early.** Watches CDN locations, DNS resolvers, certificates and live BGP routes.
 - **Confirms from outside.** Rechecks failures from six continents with [Globalping](https://globalping.io).
@@ -64,6 +65,8 @@ The full reference is at `/docs` on your server, where you can send every reques
 | `GET /status` | Latest check of every platform |
 | `GET /status/{platform_name}` | Latest check of one platform |
 | `GET /incidents` | Recent problems and how early they were found |
+| `GET /history` | Uptime and average response time per day |
+| `GET /history/{platform_name}` | Every check of one platform, for up to 7 days |
 | `GET /signals` | Early warnings: routing, DNS, certificate and CDN changes |
 | `GET /graph` | Who depends on whom, and who is at risk |
 | `GET /internet` | Country-wide outages and the live routing feed |
