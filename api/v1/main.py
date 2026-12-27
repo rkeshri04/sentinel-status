@@ -151,4 +151,6 @@ async def probe_custom_url(req: ProbeRequest):
         result["global_verify"] = await engine.verifier.verify(
             engine._session, name=url_str, url=url_str, bypass_cooldown=True
         )
+    if result["status"] != "OK":
+        result["diagnosis"] = engine.diagnose_once(result)
     return result

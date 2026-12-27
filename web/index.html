@@ -75,6 +75,7 @@ section{padding-top:clamp(44px,6vw,68px)}
 .facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:16px 24px;margin:0;padding:18px;background:var(--raised);border-top:1px solid var(--line)}
 .facts dd{margin:2px 0 0;overflow-wrap:anywhere}
 .facts .full{grid-column:1/-1}
+.facts ul{margin:4px 0 0;padding-left:18px;color:var(--dim)}
 .days{display:flex;align-items:flex-end;gap:2px;height:24px;margin-top:6px;max-width:420px}
 .days i{flex:1;height:100%;border-radius:2px;background:var(--ok)}
 .days .bad{height:55%;background:var(--bad)}
@@ -213,6 +214,9 @@ const official = v => {
   return v.state === 'PROBLEM' ? `Reports a problem: ${list}` : `Reports other issues: ${list}`;
 };
 
+const cause = (d, name) => !d ? '' : d.side === 'UNCLEAR' ? 'Not clear yet' : `${{HIGH: 'Almost certainly', MEDIUM: 'Probably', LOW: 'Possibly'}[d.confidence]} ${d.side === 'PLATFORM' ? `on ${name}’s side` : 'on Sentinel’s own network'}`;
+const why = (d, name) => d ? `<div class="full"><dt>Where the problem is</dt><dd>${esc(cause(d, name))}<ul>${d.evidence.map(e => `<li>${esc(e.text)}</li>`).join('')}</ul></dd></div>` : '';
+
 const parts = p => {
   if (!p.timings) return null;
   const t = p.timings;
@@ -275,7 +279,7 @@ function drawList() {
       <span class="ms num">${p.timings ? fmt(p.total_ms) : '–'}</span><span class="chev" aria-hidden="true">›</span></button>
       <dl class="facts" id="facts${i}" ${on ? '' : 'hidden'}>
       ${fact('Address', `<a href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">${esc(p.url.replace(/^https?:\/\//, ''))}</a>`)}
-      ${fact('Finding', esc(reason(p.reason)))}${fact('HTTP status', esc(p.http_status))}
+      ${fact('Finding', esc(reason(p.reason)))}${why(p.diagnosis, p.name)}${fact('HTTP status', esc(p.http_status))}
       ${fact('Usual response', p.baseline_ms ? fmt(p.baseline_ms) : p.status === 'DOWN' ? '' : 'Still learning')}
       ${(parts(p) || []).map(([n, v]) => fact(n, fmt(v))).join('')}
       ${fact('Answered from', esc([p.edge?.cdn, p.edge?.pop].filter(Boolean).join(', ')))}
@@ -321,7 +325,7 @@ function drawTop() {
 function drawIncidents(list) {
   $('incidents').innerHTML = list.length ? list.map(i => `<div class="item inc">
     <time class="dim num" datetime="${esc(i.timestamp)}">${esc(time(i.timestamp))}</time><span class="name">${esc(i.name)}</span>${state(i.status)}
-    <div><p>${esc(reason(i.reason))}</p><p>${esc([i.ended ? `Lasted ${lasted(i)}` : i.recovering ? 'Recovering' : 'Ongoing', i.flaps && `Failed again ${i.flaps === 1 ? 'once' : `${i.flaps} times`} after recovering`, lead(i), world(i.global_verify)].filter(Boolean).join('. '))}</p></div></div>`).join('')
+    <div><p>${esc(reason(i.reason))}</p><p>${esc([i.ended ? `Lasted ${lasted(i)}` : i.recovering ? 'Recovering' : 'Ongoing', i.flaps && `Failed again ${i.flaps === 1 ? 'once' : `${i.flaps} times`} after recovering`, i.diagnosis?.side !== 'UNCLEAR' && cause(i.diagnosis, i.name), lead(i), world(i.global_verify)].filter(Boolean).join('. '))}</p></div></div>`).join('')
     : '<p class="empty">No incidents recorded yet</p>';
 }
 
@@ -409,7 +413,7 @@ $('form').addEventListener('submit', async e => {
     const p = await get('/probe', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({url, global_verify: $('world').checked})});
     $('result').innerHTML = `<div class="list"><div class="top"><b>${esc(p.url)}</b>${state(p.status)}<span class="ms num">${p.timings ? fmt(p.total_ms) : ''}</span></div>
       ${p.timings ? bar(p, p.total_ms) : ''}<dl class="facts">${fact('Finding', esc(reason(p.reason)))}${fact('HTTP status', esc(p.http_status))}
-      ${(parts(p) || []).map(([n, v]) => fact(n, fmt(v))).join('')}${fact('Other regions', esc(world(p.global_verify)))}</dl></div>`;
+      ${(parts(p) || []).map(([n, v]) => fact(n, fmt(v))).join('')}${fact('Other regions', esc(world(p.global_verify)))}${why(p.diagnosis, new URL(p.url).hostname)}</dl></div>`;
   } catch (x) {
     fail(x.status === 400 ? 'That address is on a private network. Only public sites can be checked.' : x.status === 422 ? 'That address isn’t valid. Enter one like example.com.' : x.status ? 'The server couldn’t run this check. Try again in a moment.' : 'The check didn’t finish. Make sure the server is running, then try again.');
   }

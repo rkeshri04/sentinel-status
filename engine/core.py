@@ -13,6 +13,7 @@ from yarl import URL
 from .alerts import SEVERITY, AlertRules, Notifier, make_alert
 from .config import DEFAULT_PLATFORMS
 from .detectors import ContentDetector, EdgeTracker, LatencyDetector
+from .diagnosis import diagnose
 from .graph import assess, build_edges
 from .internet import BgpWatcher, InternetHealth
 from .netguard import GuardedResolver, RecordingResolver, check_url, is_internal
@@ -85,6 +86,7 @@ class SentinelEngine:
         for old in self.incidents:  # a restart ends anything left open
             old.setdefault("flaps", 0)  # saved before relapses were counted
             old.setdefault("recovering", False)
+            old.setdefault("diagnosis", None)
             if old["ended"] is None:
                 old.update(ended=old["last_seen"], recovering=False, _interrupted=True)
                 self.store.save_incident(old)
@@ -231,8 +233,11 @@ class SentinelEngine:
     # ---- incidents -----------------------------------------------------
 
     def _update_incidents(self, results: List[dict], ts: str, muted: bool) -> List[Tuple[dict, dict]]:
-        """Open, extend and close incidents. One outage is one entry however long it lasts."""
-        opened, now = [], time.time()
+        """Open, extend and close incidents, and return those to check from other regions.
+
+        One outage is one entry however long it lasts.
+        """
+        to_verify, now = [], time.time()
         for r in results:
             incident = self._open.get(r["name"])
             if r["status"] == "OK":
@@ -245,17 +250,19 @@ class SentinelEngine:
                 incident = {"id": self._next_id, "timestamp": ts, "name": r["name"], "url": r["url"], "status": r["status"],
                             "reason": r["reason"], "total_ms": r["total_ms"], "ended": None, "checks": 0,
                             "flaps": 0, "recovering": False,
-                            "vendor_acknowledged": None, "lead_minutes": None, "global_verify": None, "_started": now}
+                            "vendor_acknowledged": None, "lead_minutes": None, "global_verify": None, "diagnosis": None, "_started": now}
                 self._next_id += 1
                 self._open[r["name"]] = incident
                 self.incidents.appendleft(incident)
-                opened.append((r, incident))
+                to_verify.append((r, incident))
             if incident["recovering"]:
                 incident.update(recovering=False, flaps=incident["flaps"] + 1)
             incident["checks"] += 1
             incident["last_seen"] = ts
             if SEVERITY[r["status"]] > SEVERITY[incident["status"]]:
-                incident.update(status=r["status"], reason=r["reason"], total_ms=r["total_ms"])
+                # The regions were checked while it was in better shape, so ask them again.
+                incident.update(status=r["status"], reason=r["reason"], total_ms=r["total_ms"], global_verify=None)
+                to_verify.append((r, incident))
             since = (r.get("vendor") or {}).get("since")
             # A vendor problem hours older than ours is almost certainly a different one.
             if since and incident["lead_minutes"] is None and since > incident["_started"] - 6 * 3600:
@@ -263,7 +270,7 @@ class SentinelEngine:
                 incident["lead_minutes"] = round((since - incident["_started"]) / 60, 1)
             r["global_verify"] = incident["global_verify"]
             self.store.save_incident(incident)
-        return opened
+        return to_verify
 
     def _recover(self, incident: dict, ts: str) -> None:
         """Close an incident once it stays healthy. An unstable service has to stay healthy for longer."""
@@ -274,6 +281,22 @@ class SentinelEngine:
             incident.update(ended=incident["_healthy_since"], recovering=False)
             del self._open[incident["name"]]
         self.store.save_incident(incident)
+
+    def _diagnose(self, results: List[dict], correlations: List[dict], offline: bool) -> None:
+        """Say for every problem whether the platform or our own network is the likely cause."""
+        for r in results:
+            if r["status"] == "OK":
+                continue
+            r["diagnosis"] = diagnose(r, [o for o in results if o is not r], correlations, offline)
+            if (incident := self._open.get(r["name"])) and not offline:
+                incident["diagnosis"] = r["diagnosis"]
+                self.store.save_incident(incident)
+
+    def diagnose_once(self, result: Dict[str, Any]) -> Dict[str, Any]:
+        """The same for an on-demand check, compared with the latest cycle."""
+        snap = self.latest_snapshot
+        others = [r for r in snap["platforms"].values() if r["url"] != result["url"]]
+        return diagnose(result, others, [], snap.get("local_network_degraded", False))
 
     def _due_alerts(self) -> List[dict]:
         """Collect the alerts to send now, and remember them so that none is sent twice."""
@@ -330,6 +353,7 @@ class SentinelEngine:
         for result, incident in self._update_incidents(results, ts, local_outage):
             if self.verifier and not self._is_internal(result["name"]):
                 self._spawn(self._verify_incident(result, incident))
+        self._diagnose(results, impact["correlations"], local_outage)
         if not local_outage:  # our own lost connection must not count against anyone's uptime
             self.store.record(results)
             if alerts := self._due_alerts():

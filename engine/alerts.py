@@ -71,6 +71,15 @@ def duration(incident: Dict[str, Any]) -> str:
     return "less than a minute"
 
 
+def explain(diagnosis: Optional[Dict[str, Any]], name: str) -> str:
+    """The likely cause and the evidence for it, or nothing when it's unclear."""
+    if not diagnosis or diagnosis["side"] == "UNCLEAR":
+        return ""
+    cause = f"on {name}'s side" if diagnosis["side"] == "PLATFORM" else "on Sentinel's own network"
+    evidence = ". ".join(e["text"] for e in diagnosis["evidence"] if e["points_to"] == diagnosis["side"])
+    return f" Probably {cause} ({diagnosis['confidence'].lower()} confidence). {evidence}."
+
+
 def describe(event: str, incident: Dict[str, Any]) -> str:
     """One alert in plain words."""
     name, condition, code = incident["name"], CONDITION[incident["status"]], incident["reason"]
@@ -84,7 +93,7 @@ def describe(event: str, incident: Dict[str, Any]) -> str:
         reason = f"could not connect ({match[1]})"
     else:
         reason = REASONS.get(code, code)
-    return f"{name} {'got worse and is now' if event == 'worse' else 'is'} {condition}: {reason}."
+    return f"{name} {'got worse and is now' if event == 'worse' else 'is'} {condition}: {reason}.{explain(incident.get('diagnosis'), name)}"
 
 
 def make_alert(event: str, incident: Dict[str, Any]) -> Dict[str, Any]:

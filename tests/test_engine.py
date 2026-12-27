@@ -12,6 +12,7 @@ import pytest
 from engine import BlockedAddress, SentinelEngine
 from engine.alerts import AlertRules, Notifier, describe, slack_message
 from engine.detectors import ContentDetector, EdgeTracker, LatencyDetector
+from engine.diagnosis import diagnose
 from engine.graph import assess
 from engine.internet import BgpWatcher, merge_ioda
 from engine.netguard import GuardedResolver, check_url, is_internal, is_public
@@ -412,3 +413,51 @@ def test_internal_hosts_are_recognised():
         assert is_internal(host, ip)
     for host, ip in [("example.com", None), ("example.com", "1.1.1.1"), ("1.1.1.1", None)]:
         assert not is_internal(host, ip)
+
+
+FINE = [{"name": n, "status": "OK"} for n in "bcdef"]
+EVERYWHERE = {"failed_regions": list("12345"), "healthy_regions": [1]}
+NOWHERE = {"failed_regions": [], "healthy_regions": list("123456")}
+
+
+@pytest.mark.parametrize("result, expected", [
+    ({"reason": "TIMEOUT"}, ("PLATFORM", "LOW")),
+    ({"reason": "TIMEOUT", "global_verify": EVERYWHERE}, ("PLATFORM", "HIGH")),
+    ({"reason": "TIMEOUT", "global_verify": NOWHERE}, ("LOCAL", "MEDIUM")),
+    ({"reason": "TIMEOUT", "global_verify": {"verdict": "LOCAL_ISP_ONLY", "failed_regions": [], "healthy_regions": []}}, ("PLATFORM", "LOW")),
+    ({"reason": "HTTP_503", "global_verify": NOWHERE}, ("PLATFORM", "MEDIUM")),  # reachable, but still broken
+    ({"reason": "HTTP_503", "vendor": {"state": "PROBLEM"}}, ("PLATFORM", "HIGH")),
+    ({"reason": "HTTP_503", "vendor": {"state": "OPERATIONAL"}}, ("PLATFORM", "MEDIUM")),
+    ({"reason": "CONN_ERROR (ClientConnectorDNSError)", "dns": "CONSISTENT"}, ("LOCAL", "MEDIUM")),
+    ({"reason": "CONN_ERROR (ClientConnectorCertificateError)", "global_verify": NOWHERE}, ("PLATFORM", "MEDIUM")),
+    ({"reason": "DNS_LAG", "status": "DEGRADED"}, ("UNCLEAR", "LOW")),
+    ({"reason": "BACKEND_TTFB_LAG", "status": "DEGRADED"}, ("PLATFORM", "MEDIUM")),
+])
+def test_diagnosis(result, expected):
+    found = diagnose({"name": "a", "status": "DOWN", **result}, FINE, [])
+    assert (found["side"], found["confidence"]) == expected
+
+
+def test_diagnosis_compares_with_other_platforms():
+    timeout = {"name": "a", "status": "DOWN", "reason": "TIMEOUT"}
+    troubled = [{**r, "status": "DOWN"} for r in FINE[:3]] + FINE[3:]
+    assert diagnose(timeout, troubled, [])["side"] == "LOCAL"
+    assert diagnose(timeout, troubled, [{"provider": "AWS", "affected": ["a", "b"]}])["side"] == "PLATFORM"
+    assert diagnose(timeout, FINE, [], offline=True)["confidence"] == "HIGH"
+    assert diagnose(timeout, [], [])["side"] == "UNCLEAR"
+
+
+def test_alert_names_the_likely_side():
+    diagnosis = diagnose({"name": "A", "status": "DOWN", "reason": "TIMEOUT", "vendor": {"state": "OPERATIONAL"}}, FINE, [])
+    assert describe("problem", {**INCIDENT, "diagnosis": diagnosis}) == (
+        "A is down: it timed out. Probably on A's side (low confidence). All 5 other platforms are fine from here.")
+
+
+def test_worse_incident_is_verified_again():
+    engine = SentinelEngine(platforms=[{"name": "A", "url": "https://a.test"}])
+    slow = {"name": "A", "url": "https://a.test", "status": "DEGRADED", "reason": "SLOW_DRIFT", "total_ms": 900}
+    assert engine._update_incidents([dict(slow)], "t", False)
+    engine.incidents[0]["global_verify"] = {"verdict": "LOCAL_ISP_ONLY"}
+    assert not engine._update_incidents([dict(slow)], "t", False)
+    assert engine._update_incidents([{**slow, "status": "DOWN", "reason": "TIMEOUT"}], "t", False)
+    assert engine.incidents[0]["global_verify"] is None

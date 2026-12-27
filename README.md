@@ -57,6 +57,7 @@ History is kept in a Docker volume. The page is only reachable from the same mac
 - **Notices slow creep.** Combines spike detection, drift detection and hour-of-day baselines.
 - **Compares with the vendor.** Reads official status pages by component and records who noticed first.
 - **Keeps history.** Stores uptime and response times for over a year, and treats an unstable service as one incident.
+- **Says whose problem it is.** Weighs the evidence to tell a failing service from trouble on your own network, and shows how sure it is.
 - **Alerts you.** Sends problems and recoveries to Slack or any webhook, with one message for a shared outage.
 - **Predicts the blast radius.** Works out which services share a CDN or cloud, and lists who is at risk when one fails.
 - **Warns early.** Watches CDN locations, DNS resolvers, certificates and live BGP routes.
