@@ -1,8 +1,10 @@
 """Offline tests: no network needed. Run with `python -m pytest` from the project root."""
 
 import asyncio
+import importlib
 import random
 import re
+import sys
 import time
 from datetime import datetime, time as clock, timedelta, timezone
 from pathlib import Path
@@ -17,7 +19,7 @@ from engine.diagnosis import diagnose
 from engine.graph import assess
 from engine.internet import BgpWatcher, merge_ioda
 from engine.netguard import GuardedResolver, check_url, is_internal, is_public
-from engine.settings import Settings, SettingsError, load, parse
+from engine.settings import Settings, SettingsError, load, parse, probe_enabled
 from engine.storage import Store, uptime
 from engine.tls import TlsWatcher
 from engine.topology import judge_dns, read_edge
@@ -412,6 +414,27 @@ def test_config_picks_changes_and_adds_platforms(tmp_path):
 def test_config_mistakes_are_explained(data, message):
     with pytest.raises(SettingsError, match=re.escape(message)):
         parse(data)
+
+
+@pytest.mark.parametrize("value, enabled", [(None, True), ("", True), ("0", True), ("False", True), ("1", False), ("true", False), ("ture", False)])
+def test_probe_switch(value, enabled):
+    assert probe_enabled({} if value is None else {"SENTINEL_DISABLE_PROBE": value}) is enabled
+
+
+def test_disabled_probe_never_sends_a_request(tmp_path, monkeypatch):
+    monkeypatch.setenv("SENTINEL_DB", str(tmp_path / "test.db"))
+    monkeypatch.setenv("SENTINEL_DISABLE_PROBE", "1")
+    monkeypatch.delitem(sys.modules, "api.v1.main", raising=False)
+    main = importlib.import_module("api.v1.main")
+
+    async def unexpected(*args, **kwargs):
+        pytest.fail("a request was sent")
+
+    monkeypatch.setattr(main.engine, "probe_url", unexpected)
+    with pytest.raises(main.HTTPException) as error:
+        asyncio.run(main.probe_custom_url(main.ProbeRequest(url="https://example.com")))
+    assert error.value.status_code == 403
+    assert asyncio.run(main.health())["probe_enabled"] is False
 
 
 def test_internal_hosts_are_recognised():

@@ -106,6 +106,7 @@ In [`sentinel.toml`](sentinel.example.toml) you can pick platforms, add your own
 | `SENTINEL_SLACK_WEBHOOK_URL` | Sends alerts to a Slack [incoming webhook](https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks/) | none |
 | `SENTINEL_WEBHOOK_URL` | Sends each alert as JSON to any address | none |
 | `SENTINEL_OPENAI_KEY`, `SENTINEL_ANTHROPIC_KEY`, `SENTINEL_STRIPE_TEST_KEY`, `SENTINEL_GITHUB_TOKEN` | Turn on [deeper checks](#deeper-checks) | none |
+| `SENTINEL_DISABLE_PROBE` | Set to `1` to turn off `POST /probe` and hide its form | off |
 | `GLOBALPING_TOKEN` | Raises the limit on worldwide checks | none |
 | `CLOUDFLARE_RADAR_TOKEN` | Adds outages reported by Cloudflare Radar | none |
 
@@ -134,7 +135,7 @@ Most built-in checks have no key, so they prove that a service answers, not that
 The two AI checks are billed to your account, at well under a cent a day with the default models. Create separate keys with as few permissions and as low a spending limit as the service allows. To check your own API or use another model, add a `[[deep_checks]]` entry to `sentinel.toml`.
 
 > [!IMPORTANT]
-> Sentinel has no login, and `/probe` has no rate limit. Put it behind a reverse proxy with rate limiting before you expose it to the internet.
+> Sentinel has no login, and `/probe` has no rate limit. Set `SENTINEL_DISABLE_PROBE=1` or put it behind a reverse proxy with rate limiting before you expose it to the internet.
 
 ## How it works
 

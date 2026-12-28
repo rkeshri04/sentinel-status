@@ -144,7 +144,7 @@ footer p{max-width:85ch}
     <div class="list" id="list"><p class="empty">Waiting for the first results</p></div>
   </section>
 
-  <section>
+  <section id="check">
     <h2>Check any site</h2>
     <p class="dim">Measured from the server running Sentinel, not from your device.</p>
     <form id="form" novalidate>
@@ -417,7 +417,7 @@ $('form').addEventListener('submit', async e => {
       ${p.timings ? bar(p, p.total_ms) : ''}<dl class="facts">${fact('Finding', esc(reason(p.reason)))}${fact('HTTP status', esc(p.http_status))}
       ${(parts(p) || []).map(([n, v]) => fact(n, fmt(v))).join('')}${fact('Other regions', esc(world(p.global_verify)))}${why(p.diagnosis, new URL(p.url).hostname)}</dl></div>`;
   } catch (x) {
-    fail(x.status === 400 ? 'That address is on a private network. Only public sites can be checked.' : x.status === 422 ? 'That address isn’t valid. Enter one like example.com.' : x.status ? 'The server couldn’t run this check. Try again in a moment.' : 'The check didn’t finish. Make sure the server is running, then try again.');
+    fail(x.status === 403 ? 'Checking other sites is turned off on this server.' : x.status === 400 ? 'That address is on a private network. Only public sites can be checked.' : x.status === 422 ? 'That address isn’t valid. Enter one like example.com.' : x.status ? 'The server couldn’t run this check. Try again in a moment.' : 'The check didn’t finish. Make sure the server is running, then try again.');
   }
   $('go').disabled = false; $('go').textContent = 'Check site';
 });
@@ -435,6 +435,7 @@ document.addEventListener('pointermove', e => {
   tip.style.left = Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 8) + 'px';
   tip.style.top = Math.min(e.clientY + 16, innerHeight - tip.offsetHeight - 8) + 'px';
 });
+get('/health').then(h => { $('check').hidden = !h.probe_enabled; }).catch(() => {});
 poll();
 }
 </script>

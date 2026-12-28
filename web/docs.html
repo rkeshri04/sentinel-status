@@ -145,14 +145,14 @@ const ENDS = [  {id: 'status', name: 'All platforms', method: 'GET', path: '/sta
   {id: 'internet', name: 'Internet health', method: 'GET', path: '/internet', about: 'Returns possible country-wide outages and the state of the live routing feed.',
    fields: [['countries', 'array', 'Countries where at least two IODA data sources show an outage.'], ['reported', 'array', 'Outages listed by Cloudflare Radar. Empty unless the server has a CLOUDFLARE_RADAR_TOKEN.'], ['bgp', 'object', 'Whether the RIPE RIS feed is connected, and how many routes it watches.']],
    example: {countries: [], reported: [], checked: 1768469400, bgp: {connected: true, routes_watched: 31, updates_seen: 12}}},
-  {id: 'probe', name: 'Check a site', method: 'POST', path: '/probe', about: 'Checks any address from the server and returns the result. It isn’t added to history or incidents. Private network addresses return 400, and invalid ones return 422.',
+  {id: 'probe', name: 'Check a site', method: 'POST', path: '/probe', about: 'Checks any address from the server and returns the result. It isn’t added to history or incidents. Private network addresses return 400, and invalid ones return 422. Returns 403 when the server’s owner has turned it off.',
    params: [['url', 'body, required', 'Full address, including http:// or https://.'], ['global_verify', 'body, optional', 'Also check from six continents. Takes up to 20 seconds. The default is false.']],
    inputs: [{key: 'url', label: 'Address', value: 'https://github.com'}, {key: 'global_verify', label: 'Also check from six continents', type: 'checkbox'}],
    fields: [...RESULT, VERIFY, DIAGNOSIS],
    example: {name: 'on_demand', url: 'https://github.com/', status: 'OK', total_ms: 87.2, reason: 'HEALTHY', http_status: 200, timings: github.timings, edge: github.edge}},
   {id: 'health', name: 'Health', method: 'GET', path: '/health', about: 'Confirms the API is running. Use it for uptime checks and load balancers.',
-   fields: [['status', 'string', 'Always ok when the API can answer.'], ['last_cycle', 'string or null', 'When the latest completed check cycle started. Null until the first one finishes.'], ['alerts', 'object', 'The alert channels in use, and how many alerts couldn’t be delivered since the server started.']],
-   example: {status: 'ok', last_cycle: T, alerts: {channels: ['slack'], undelivered: 0}}},
+   fields: [['status', 'string', 'Always ok when the API can answer.'], ['last_cycle', 'string or null', 'When the latest completed check cycle started. Null until the first one finishes.'], ['probe_enabled', 'boolean', 'False when the server’s owner has turned off POST /probe.'], ['alerts', 'object', 'The alert channels in use, and how many alerts couldn’t be delivered since the server started.']],
+   example: {status: 'ok', last_cycle: T, probe_enabled: true, alerts: {channels: ['slack'], undelivered: 0}}},
 ];
 
 const $ = id => document.getElementById(id);

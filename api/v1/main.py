@@ -16,12 +16,13 @@ from pydantic import BaseModel, HttpUrl
 from engine import BlockedAddress, SentinelEngine
 from engine.alerts import Notifier
 from engine.deepchecks import DeepChecks
-from engine.settings import load_default
+from engine.settings import load_default, probe_enabled
 
 ROOT = Path(__file__).resolve().parents[2]
 WEB_DIR = ROOT / "web"
 
 settings = load_default()
+PROBE_ENABLED = probe_enabled(os.environ)
 engine = SentinelEngine(
     platforms=settings.platforms,
     interval=settings.interval,
@@ -78,7 +79,7 @@ async def icon():
 
 @app.get("/health")
 async def health():
-    return {"status": "ok", "last_cycle": engine.latest_snapshot.get("timestamp"),
+    return {"status": "ok", "last_cycle": engine.latest_snapshot.get("timestamp"), "probe_enabled": PROBE_ENABLED,
             "alerts": {"channels": engine.notifier.channels, "undelivered": engine.notifier.undelivered}}
 
 
@@ -143,6 +144,8 @@ async def get_internet():
 @app.post("/probe")
 async def probe_custom_url(req: ProbeRequest):
     """Check any public URL once. Private and reserved addresses are refused."""
+    if not PROBE_ENABLED:
+        raise HTTPException(status_code=403, detail="On-demand checks are turned off on this server")
     url_str = str(req.url)
     try:
         result = await engine.probe_url(url_str, name="on_demand")

@@ -20,4 +20,4 @@ Reports about these areas are especially useful:
 
 ## Known limits
 
-Sentinel has no login, and `/probe` has no rate limit. Both are documented, so please don't report them. Before you expose Sentinel to the internet, put it behind a reverse proxy with rate limiting.
+Sentinel has no login, and `/probe` has no rate limit. Both are documented, so please don't report them. Before you expose Sentinel to the internet, set `SENTINEL_DISABLE_PROBE=1` or put it behind a reverse proxy with rate limiting.

@@ -6,7 +6,7 @@ import tomllib
 from dataclasses import dataclass, field
 from datetime import time
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Mapping
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
@@ -179,6 +179,11 @@ def load(path: Path, required: bool = False) -> Settings:
         return parse(tomllib.loads(path.read_text(encoding="utf-8")))
     except (tomllib.TOMLDecodeError, UnicodeDecodeError, SettingsError) as exc:
         raise SettingsError(f"{path}: {exc}") from None
+
+
+def probe_enabled(env: Mapping[str, str]) -> bool:
+    """Whether visitors may use /probe. Unclear values turn it off, so a typo can't leave it open."""
+    return env.get("SENTINEL_DISABLE_PROBE", "").strip().lower() in ("", "0", "false", "no", "off")
 
 
 def load_default() -> Settings:
